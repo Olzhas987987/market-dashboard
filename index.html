@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Dashboard</title>
+<style>
+  body{font-family:Segoe UI,Arial,sans-serif;margin:0;background:#f6f7f9;color:#222}
+  .wrap{max-width:1250px;margin:0 auto;padding:20px}
+  h2{font-weight:500;margin:28px 0 12px}
+  .card{background:#fff;border:1px solid #e3e5e8;border-radius:6px;padding:16px;overflow-x:auto}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th{font-weight:600;font-size:11px;color:#555;cursor:pointer;user-select:none;padding:6px;border-bottom:2px solid #ddd;white-space:nowrap}
+  th:hover{color:#000} td{padding:6px;border-bottom:1px solid #eee;text-align:center}
+  td.sym{color:#1a73e8;text-align:left;font-weight:500}
+  .ar{display:inline-block;width:22px;height:22px;border-radius:50%;color:#fff;line-height:22px;font-weight:700}
+  .up{background:#2e9e5b}.dn{background:#e5534b}.gr{background:#666}
+  .pos{color:#2e9e5b}.neg{color:#e5534b}.small{font-size:10px;display:block}
+  .bear{color:#e5534b}.bull{color:#2e9e5b}.neu{color:#888}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px 28px}
+  .bl{font-size:13px;margin-bottom:2px}
+  .bar{display:flex;height:16px;border-radius:3px;overflow:hidden;font-size:10px;color:#fff}
+  .bar div{display:flex;align-items:center;padding:0 4px}
+  .g{background:#2e9e5b}.r{background:#ee5f56;justify-content:flex-end;flex:1}
+  .range{height:16px;border-radius:3px;position:relative;font-size:10px;color:#fff;
+         background:linear-gradient(90deg,#ee5f56 0 45%,#777 45% 55%,#ccc 55% 65%,#2e9e5b 65%)}
+  .range span{position:absolute;top:1px}.mk{position:absolute;top:-3px;width:3px;height:22px;background:#111}
+  .rk{display:flex;gap:30px;flex-wrap:wrap}.rk table{width:auto;min-width:270px}
+  .note{font-size:12px;color:#777;margin-top:30px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card"><table id="watch"></table></div>
+  <h2>Статус рынка на <span id="asof"></span> — <b id="status"></b> <small id="score" class="neu"></small></h2>
+  <div class="card"><div class="grid" id="breadth"></div></div>
+  <div class="rk">
+    <div><h2>Рейтинг TCI Range</h2><div class="card"><table id="rtci"></table></div></div>
+    <div><h2>52-High/Low Range</h2><div class="card"><table id="r52"></table></div></div>
+  </div>
+  <p class="note">TCI (Triple Cross Indicator): ↑ TCI+ — гистограмма MACD &gt; 0, RSI(13) &gt; RSI(65), PPO(12,26) &gt; PPO(55,80);
+  ↓ TCI− — все три наоборот; • — нет сигнала. Данные: Yahoo Finance. Не является инвестиционной рекомендацией.</p>
+</div>
+<script>
+const D = {"watch": [{"symbol": "SPY", "price": 103.53, "chg_d": -0.07, "volume": 27631416, "ema5_20": true, "ema20_50": true, "sma20_100": true, "sma50_200": false, "above50": true, "above200": true, "tci_d": 0, "tci_w": 1, "trend_d": "cloud", "trend_w": "cloud", "week": -1.22, "month": 6.21, "adv": false, "new_hi": false, "new_lo": false, "macd_up": false, "macd_pos": true, "hist_up": false, "pos52": 0.41502538623485785}, {"symbol": "QQQ", "price": 118.29, "chg_d": 0.87, "volume": 32524572, "ema5_20": true, "ema20_50": true, "sma20_100": true, "sma50_200": true, "above50": true, "above200": true, "tci_d": 0, "tci_w": -1, "trend_d": "sun", "trend_w": "sun", "week": -1.44, "month": 3.75, "adv": true, "new_hi": false, "new_lo": false, "macd_up": true, "macd_pos": true, "hist_up": false, "pos52": 0.858233020298536}, {"symbol": "IWM", "price": 149.31, "chg_d": 1.35, "volume": 17531171, "ema5_20": false, "ema20_50": false, "sma20_100": true, "sma50_200": false, "above50": false, "above200": false, "tci_d": -1, "tci_w": -1, "trend_d": "rain", "trend_w": "rain", "week": -4.98, "month": -6.95, "adv": true, "new_hi": false, "new_lo": false, "macd_up": false, "macd_pos": false, "hist_up": true, "pos52": 0.15802629603258664}, {"symbol": "DIA", "price": 61.6, "chg_d": 0.0, "volume": 23432531, "ema5_20": false, "ema20_50": false, "sma20_100": false, "sma50_200": false, "above50": false, "above200": false, "tci_d": 0, "tci_w": -1, "trend_d": "rain", "trend_w": "rain", "week": 1.47, "month": -8.67, "adv": true, "new_hi": false, "new_lo": false, "macd_up": true, "macd_pos": false, "hist_up": true, "pos52": 0.061572745103564086}, {"symbol": "UUP", "price": 908.49, "chg_d": 0.77, "volume": 6809469, "ema5_20": true, "ema20_50": true, "sma20_100": true, "sma50_200": true, "above50": true, "above200": true, "tci_d": 0, "tci_w": 1, "trend_d": "sun", "trend_w": "sun", "week": 1.57, "month": 4.46, "adv": true, "new_hi": true, "new_lo": false, "macd_up": true, "macd_pos": true, "hist_up": true, "pos52": 1.0}, {"symbol": "TLT", "price": 87.96, "chg_d": 1.57, "volume": 41064113, "ema5_20": true, "ema20_50": true, "sma20_100": false, "sma50_200": false, "above50": true, "above200": true, "tci_d": 1, "tci_w": -1, "trend_d": "cloud", "trend_w": "sun", "week": 1.25, "month": 4.84, "adv": true, "new_hi": false, "new_lo": false, "macd_up": true, "macd_pos": true, "hist_up": true, "pos52": 0.6843550395093217}, {"symbol": "GLD", "price": 149.89, "chg_d": 2.67, "volume": 6076226, "ema5_20": false, "ema20_50": false, "sma20_100": false, "sma50_200": false, "above50": true, "above200": false, "tci_d": 0, "tci_w": -1, "trend_d": "cloud", "trend_w": "cloud", "week": 2.47, "month": -1.85, "adv": true, "new_hi": false, "new_lo": false, "macd_up": false, "macd_pos": false, "hist_up": true, "pos52": 0.2613296116318247}, {"symbol": "USO", "price": 312.24, "chg_d": 1.95, "volume": 32248246, "ema5_20": true, "ema20_50": true, "sma20_100": true, "sma50_200": true, "above50": true, "above200": true, "tci_d": 1, "tci_w": 1, "trend_d": "sun", "trend_w": "sun", "week": 4.0, "month": 18.09, "adv": true, "new_hi": true, "new_lo": false, "macd_up": true, "macd_pos": true, "hist_up": true, "pos52": 1.0}, {"symbol": "XLB", "price": 100.25, "chg_d": 1.72, "volume": 48475966, "ema5_20": false, "ema20_50": false, "sma20_100": false, "sma50_200": true, "above50": false, "above200": true, "tci_d": -1, "tci_w": -1, "trend_d": "cloud", "trend_w": "cloud", "week": -0.51, "month": -4.71, "adv": true, "new_hi": false, "new_lo": false, "macd_up": false, "macd_pos": false, "hist_up": true, "pos52": 0.8146952125745002}, {"symbol": "XLC", "price": 68.05, "chg_d": 0.21, "volume": 26730131, "ema5_20": false, "ema20_50": false, "sma20_100": false, "sma50_200": false, "above50": false, "above200": false, "tci_d": -1, "tci_w": -1, "trend_d": "rain", "trend_w": "rain", "week": -1.24, "month": -18.09, "adv": true, "new_hi": false, "new_lo": false, "macd_up": false, "macd_pos": false, "hist_up": true, "pos52": 0.0024031804204257207}, {"symbol": "XLE", "price": 115.37, "chg_d": 0.08, "volume": 49430858, "ema5_20": false, "ema20_50": true, "sma20_100": true, "sma50_200": true, "above50": false, "above200": true, "tci_d": -1, "tci_w": 0, "trend_d": "cloud", "trend_w": "cloud", "week": 4.58, "month": -2.94, "adv": true, "new_hi": false, "new_lo": false, "macd_up": false, "macd_pos": false, "hist_up": true, "pos52": 0.8082362707243845}, {"symbol": "XLF", "price": 62.36, "chg_d": -1.54, "volume": 23193666, "ema5_20": true, "ema20_50": true, "sma20_100": true, "sma50_200": false, "above50": true, "above200": true, "tci_d": 0, "tci_w": 1, "trend_d": "cloud", "trend_w": "sun", "week": -2.53, "month": -0.11, "adv": false, "new_hi": false, "new_lo": false, "macd_up": false, "macd_pos": true, "hist_up": false, "pos52": 0.44679038211100625}, {"symbol": "XLI", "price": 298.51, "chg_d": 0.7, "volume": 5597093, "ema5_20": true, "ema20_50": true, "sma20_100": true, "sma50_200": true, "above50": true, "above200": true, "tci_d": 0, "tci_w": 0, "trend_d": "sun", "trend_w": "sun", "week": 7.63, "month": 0.29, "adv": true, "new_hi": false, "new_lo": false, "macd_up": true, "macd_pos": true, "hist_up": true, "pos52": 0.9792076098026439}, {"symbol": "XLK", "price": 565.96, "chg_d": 0.7, "volume": 7362824, "ema5_20": true, "ema20_50": true, "sma20_100": true, "sma50_200": true, "above50": true, "above200": true, "tci_d": 0, "tci_w": 1, "trend_d": "sun", "trend_w": "sun", "week": 5.72, "month": 11.49, "adv": true, "new_hi": true, "new_lo": false, "macd_up": true, "macd_pos": true, "hist_up": true, "pos52": 1.0}, {"symbol": "XLP", "price": 128.05, "chg_d": -0.62, "volume": 20709988, "ema5_20": true, "ema20_50": true, "sma20_100": false, "sma50_200": false, "above50": true, "above200": true, "tci_d": 1, "tci_w": 0, "trend_d": "cloud", "trend_w": "cloud", "week": 3.27, "month": 3.75, "adv": false, "new_hi": false, "new_lo": false, "macd_up": true, "macd_pos": true, "hist_up": false, "pos52": 0.36940035677138333}, {"symbol": "XLRE", "price": 155.14, "chg_d": -1.84, "volume": 43224680, "ema5_20": false, "ema20_50": false, "sma20_100": false, "sma50_200": false, "above50": false, "above200": false, "tci_d": 0, "tci_w": -1, "trend_d": "rain", "trend_w": "rain", "week": -3.21, "month": -6.63, "adv": false, "new_hi": false, "new_lo": true, "macd_up": true, "macd_pos": false, "hist_up": false, "pos52": 0.0}, {"symbol": "XLU", "price": 677.93, "chg_d": 0.84, "volume": 36033235, "ema5_20": false, "ema20_50": true, "sma20_100": true, "sma50_200": false, "above50": true, "above200": true, "tci_d": -1, "tci_w": 0, "trend_d": "cloud", "trend_w": "sun", "week": -3.0, "month": -2.57, "adv": true, "new_hi": false, "new_lo": false, "macd_up": false, "macd_pos": true, "hist_up": true, "pos52": 0.5004405859193456}, {"symbol": "XLV", "price": 36.21, "chg_d": 0.74, "volume": 20822048, "ema5_20": true, "ema20_50": true, "sma20_100": false, "sma50_200": false, "above50": true, "above200": false, "tci_d": 1, "tci_w": 1, "trend_d": "cloud", "trend_w": "cloud", "week": 4.2, "month": 12.59, "adv": true, "new_hi": false, "new_lo": false, "macd_up": true, "macd_pos": true, "hist_up": false, "pos52": 0.3162593148936147}, {"symbol": "XLY", "price": 202.63, "chg_d": 0.5, "volume": 49920260, "ema5_20": false, "ema20_50": false, "sma20_100": false, "sma50_200": false, "above50": false, "above200": false, "tci_d": 0, "tci_w": -1, "trend_d": "rain", "trend_w": "rain", "week": 0.46, "month": 1.62, "adv": true, "new_hi": false, "new_lo": false, "macd_up": true, "macd_pos": false, "hist_up": true, "pos52": 0.30699478280082987}], "breadth": {"Div. MACD": [35, 24], "Advancing/Declining": [39, 20], "New 52-High/Low": [3, 2], "MACD Histogram": [33, 26], "MACD Line": [30, 29], "EMA 5x20 Above/Below": [33, 26], "EMA 20x50 Above/Below": [29, 30], "SMA 20x100 Above/Below": [26, 33], "SMA50 Above/Below": [32, 27], "SMA200 Above/Below": [34, 25], "SMA 50x200 Above/Below": [28, 31], "Status": [7, 3]}, "score": 4, "status": "бычий", "tci_pos": 0.5423728813559322, "tci_counts": [22, 20, 17], "pos_avg": 0.5226154961181776, "rank_tci": [{"symbol": "XLV", "pos": 1, "day": 0, "week": 0, "month": 7}, {"symbol": "XLP", "pos": 2, "day": 0, "week": 2, "month": 5}, {"symbol": "XLK", "pos": 3, "day": 0, "week": 3, "month": 1}, {"symbol": "XLY", "pos": 4, "day": 3, "week": 3, "month": 7}, {"symbol": "XLI", "pos": 5, "day": 1, "week": 4, "month": 0}, {"symbol": "XLRE", "pos": 6, "day": -1, "week": -1, "month": 3}, {"symbol": "XLF", "pos": 7, "day": -3, "week": -5, "month": -5}, {"symbol": "XLU", "pos": 8, "day": 0, "week": -5, "month": -7}, {"symbol": "XLB", "pos": 9, "day": 1, "week": -1, "month": -3}, {"symbol": "XLE", "pos": 10, "day": -1, "week": 1, "month": 0}, {"symbol": "XLC", "pos": 11, "day": 0, "week": -1, "month": -8}], "rank_52": [{"symbol": "XLK", "pos": 1, "day": 0, "week": 0, "month": 0}, {"symbol": "XLI", "pos": 2, "day": 0, "week": 1, "month": 0}, {"symbol": "XLB", "pos": 3, "day": 1, "week": -1, "month": 0}, {"symbol": "XLE", "pos": 4, "day": -1, "week": 0, "month": 0}, {"symbol": "XLU", "pos": 5, "day": 1, "week": 0, "month": 0}, {"symbol": "XLF", "pos": 6, "day": -1, "week": 0, "month": 0}, {"symbol": "XLP", "pos": 7, "day": 0, "week": 1, "month": 1}, {"symbol": "XLV", "pos": 8, "day": 0, "week": 1, "month": 2}, {"symbol": "XLY", "pos": 9, "day": 0, "week": -2, "month": -2}, {"symbol": "XLC", "pos": 10, "day": 1, "week": 1, "month": -1}, {"symbol": "XLRE", "pos": 11, "day": -1, "week": -1, "month": 0}], "asof": "30.11.26"};
+const $ = id => document.getElementById(id);
+const fmtVol = v => v>=1e9?(v/1e9).toFixed(2)+'B':v>=1e6?(v/1e6).toFixed(2)+'M':(v/1e3).toFixed(2)+'K';
+const arrow = up => `<span class="ar ${up?'up':'dn'}">${up?'↑':'↓'}</span>`;
+const tciIcon = v => v>0?'<span class="ar up" title="TCI+">↑</span>':v<0?'<span class="ar dn" title="TCI−">↓</span>':'<span class="ar gr" title="нет сигнала">•</span>';
+const icon = t => ({sun:'☀️',cloud:'☁️',rain:'🌧️'})[t];
+const pct = v => `<span class="${v>=0?'pos':'neg'}">${v>=0?'+':''}${v.toFixed(2)}%</span>`;
+const cols = [
+  ['symbol','symbol',r=>r.symbol,'sym'],
+  ['price','price',r=>`<span class="small ${r.chg_d>=0?'pos':'neg'}">${r.chg_d>=0?'+':''}${r.chg_d}%</span>${r.price}`],
+  ['volume','volume',r=>fmtVol(r.volume)],
+  ['ema5_20','ema5<br>ema20',r=>arrow(r.ema5_20)],
+  ['ema20_50','ema20<br>ema50',r=>arrow(r.ema20_50)],
+  ['sma20_100','sma20<br>sma100',r=>arrow(r.sma20_100)],
+  ['sma50_200','sma50<br>sma200',r=>arrow(r.sma50_200)],
+  ['tci_d','tci.d',r=>tciIcon(r.tci_d)],
+  ['tci_w','tci.w',r=>tciIcon(r.tci_w)],
+  ['trend_d','trend.d',r=>icon(r.trend_d)],
+  ['trend_w','trend.w',r=>icon(r.trend_w)],
+  ['week','week',r=>pct(r.week)],
+  ['month','month',r=>pct(r.month)],
+];
+let sortKey='symbol', asc=true;
+function drawWatch(){
+  const rows=[...D.watch].sort((a,b)=>{const x=a[sortKey],y=b[sortKey];return (x>y?1:x<y?-1:0)*(asc?1:-1)});
+  $('watch').innerHTML='<tr>'+cols.map(c=>`<th data-k="${c[0]}">${c[1]}${sortKey===c[0]?(asc?' ▲':' ▼'):''}</th>`).join('')+'</tr>'+
+    rows.map(r=>'<tr>'+cols.map(c=>`<td class="${c[3]||''}">${c[2](r)}</td>`).join('')+'</tr>').join('');
+  $('watch').querySelectorAll('th').forEach(th=>th.addEventListener('click',()=>{
+    const k=th.dataset.k; asc = sortKey===k ? !asc : true; sortKey=k; drawWatch();}));
+}
+function bar([g,r]){const p=g+r?g/(g+r)*100:50;
+  return `<div class="bar"><div class="g" style="width:${p}%">${g}</div><div class="r">${r}</div></div>`}
+function range(label,l,h,v,title){return `<div class="bl" title="${title||''}">${label}</div><div class="range">
+  <span style="left:4px">${l}</span><span style="right:4px">${h}</span>
+  <div class="mk" style="left:calc(${Math.max(0,Math.min(1,v))*100}% - 1px)"></div></div>`}
+function drawBreadth(){
+  const [p,n,m]=D.tci_counts;
+  $('breadth').innerHTML=Object.entries(D.breadth).map(([k,v])=>`<div><div class="bl">${k}</div>${bar(v)}</div>`).join('')
+   + `<div>${range('52-High/Low Range','52-low','52-high',D.pos_avg)}</div>`
+   + `<div>${range('TCI Range','tci-','tci+',D.tci_pos,`TCI+: ${p}, нет сигнала: ${n}, TCI−: ${m}`)}</div>`;
+}
+const sgn=v=>v===0?'-':(v>0?'+':'')+v;
+function rank(id,data){$(id).innerHTML='<tr><th>symbol</th><th>pos</th><th>day</th><th>week</th><th>month</th></tr>'+
+  data.map(r=>`<tr><td class="sym">${r.symbol}</td><td>${r.pos}</td><td>${sgn(r.day)}</td><td>${sgn(r.week)}</td><td>${sgn(r.month)}</td></tr>`).join('')}
+$('asof').textContent=D.asof;
+$('status').textContent=D.status;
+$('status').className=D.score>0?'bull':D.score<0?'bear':'neu';
+$('score').textContent=`(${D.score>0?'+':''}${D.score.toFixed(1)})`;
+drawWatch(); drawBreadth(); rank('rtci',D.rank_tci); rank('r52',D.rank_52);
+</script>
+</body>
+</html>
