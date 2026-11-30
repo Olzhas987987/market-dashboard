@@ -1,0 +1,27 @@
+name: Update dashboard
+
+on:
+  schedule:
+    - cron: "30 22 * * 1-5"   # Пн–Пт 22:30 UTC = 03:30 Алматы, после закрытия биржи США
+  workflow_dispatch:           # кнопка «Run workflow» для ручного запуска
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - run: python build_dashboard.py
+      - name: Commit index.html
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add index.html
+          git diff --cached --quiet || git commit -m "Update $(date -u +%F)"
+          git push
