@@ -1,5 +1,6 @@
 """
-Market Dashboard: сигналы EMA/SMA, TCI (Triple Cross Indicator), SCTR, тренд, объёмы и фигуры ТА.
+Market Dashboard: сигналы EMA/SMA, TCI (Triple Cross Indicator), SCTR, тренд, объёмы, фигуры ТА
+и историческая «машина времени» по датам.
 
 Запуск:
     pip install yfinance pandas numpy
@@ -64,9 +65,12 @@ FALLBACK_UNIVERSE = {
     "NKE": "XLY", "T": "XLC", "VZ": "XLC", "PFE": "XLV", "BA": "XLI",
 }
 
-HISTORY = "3y"     # нужно >= ~1.5 года для недельного TCI (PPO 80 недель)
+HISTORY = "3y"       # 3 года истории -> ~1.5 года ежедневных срезов при полном расчёте SMA200 и недельного TCI
+MAX_SNAPSHOTS = 380  # ~1.5 торговых года ежедневных срезов
 OUT_FILE = "index.html"
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "template.html")
+
+MCAP_CACHE = {}
 
 
 def get_sp500():
@@ -85,19 +89,27 @@ def get_sp500():
 
 
 def get_market_cap(symbol, demo=False):
-    """Возвращает рыночную капитализацию в долларах США."""
+    """Возвращает рыночную капитализацию в долларах США (с кэшированием)."""
+    if symbol in MCAP_CACHE:
+        return MCAP_CACHE[symbol]
     if demo:
         rng = np.random.default_rng(abs(hash(symbol)) % (2**32))
-        return float(rng.choice([4.5e9, 8.2e9, 18.5e9, 42.0e9, 115.0e9]))
+        val = float(rng.choice([4.5e9, 8.2e9, 18.5e9, 42.0e9, 115.0e9]))
+        MCAP_CACHE[symbol] = val
+        return val
     try:
         import yfinance as yf
         tk = yf.Ticker(symbol)
         mcap = tk.fast_info.get("marketCap")
         if mcap and mcap > 0:
-            return float(mcap)
+            MCAP_CACHE[symbol] = float(mcap)
+            return MCAP_CACHE[symbol]
         info_cap = tk.info.get("marketCap")
-        return float(info_cap) if info_cap and info_cap > 0 else 0.0
+        val = float(info_cap) if info_cap and info_cap > 0 else 0.0
+        MCAP_CACHE[symbol] = val
+        return val
     except Exception:
+        MCAP_CACHE[symbol] = 0.0
         return 0.0
 
 
@@ -175,26 +187,23 @@ def cmf(df, n=20):
     return mf_vol.rolling(n).sum() / vol_sum
 
 
-def sctr_raw_score(close):
-    """Сырой балл StockCharts Technical Rank (SCTR)."""
-    ema200 = close.ewm(span=200, adjust=False).mean().iloc[-1]
-    ema50 = close.ewm(span=50, adjust=False).mean().iloc[-1]
-    cur = float(close.iloc[-1])
-
-    lt_ema = ((cur - ema200) / ema200) * 100 if ema200 > 0 else 0.0
-    lt_roc = ((cur / float(close.iloc[-126])) - 1) * 100 if len(close) > 126 else 0.0
-    mt_ema = ((cur - ema50) / ema50) * 100 if ema50 > 0 else 0.0
-    mt_roc = ((cur / float(close.iloc[-21])) - 1) * 100 if len(close) > 21 else 0.0
-
-    rsi14_val = rsi(close, 14).iloc[-1]
-    st_rsi = float(rsi14_val) if pd.notna(rsi14_val) else 50.0
+def sctr_raw_series(close):
+    """Вектор сырого балла StockCharts Technical Rank (SCTR) по всей истории."""
+    ema200 = close.ewm(span=200, adjust=False).mean()
+    ema50 = close.ewm(span=50, adjust=False).mean()
+    lt_ema = ((close - ema200) / ema200.replace(0, np.nan)) * 100
+    lt_roc = ((close / close.shift(126)) - 1) * 100
+    mt_ema = ((close - ema50) / ema50.replace(0, np.nan)) * 100
+    mt_roc = ((close / close.shift(21)) - 1) * 100
+    st_rsi = rsi(close, 14).fillna(50.0)
 
     ppo_line = ppo(close, 12, 26)
     ppo_hist = ppo_line - ppo_line.ewm(span=9, adjust=False).mean()
-    ppo_slope = (float(ppo_hist.iloc[-1]) - float(ppo_hist.iloc[-4])) / 3.0 if len(ppo_hist) > 4 else 0.0
-    st_ppo = float(np.clip(50.0 + ppo_slope * 25.0, 0.0, 100.0))
+    ppo_slope = (ppo_hist - ppo_hist.shift(3)) / 3.0
+    st_ppo = (50.0 + ppo_slope * 25.0).clip(0.0, 100.0).fillna(50.0)
 
-    return 0.30 * lt_ema + 0.30 * lt_roc + 0.15 * mt_ema + 0.15 * mt_roc + 0.05 * st_rsi + 0.05 * st_ppo
+    raw = 0.30 * lt_ema + 0.30 * lt_roc + 0.15 * mt_ema + 0.15 * mt_roc + 0.05 * st_rsi + 0.05 * st_ppo
+    return raw.fillna(0.0)
 
 
 def tci(df):
@@ -215,15 +224,15 @@ def weekly(df):
 
 
 # ---------------- РАСПОЗНАВАНИЕ ФИГУР ТА ----------------
-def detect_patterns(df):
+def detect_patterns(df_slice):
     patterns = []
-    if len(df) < 140:
+    if len(df_slice) < 140:
         return patterns
 
-    close = df["Close"].to_numpy()
-    high = df["High"].to_numpy()
-    low = df["Low"].to_numpy()
-    vol = df["Volume"].to_numpy()
+    close = df_slice["Close"].to_numpy()
+    high = df_slice["High"].to_numpy()
+    low = df_slice["Low"].to_numpy()
+    vol = df_slice["Volume"].to_numpy()
     cur = close[-1]
 
     # 1. VCP (Volatility Contraction Pattern)
@@ -236,7 +245,7 @@ def detect_patterns(df):
         patterns.append({"code": "VCP", "short": "VCP", "name": "Сжатие волатильности (VCP)"})
 
     # 2. Cup & Handle (Чашка с ручкой)
-    win = df.iloc[-130:]
+    win = df_slice.iloc[-130:]
     h_arr, l_arr, v_arr = win["High"].to_numpy(), win["Low"].to_numpy(), win["Volume"].to_numpy()
     left_peak_idx = int(np.argmax(h_arr[:45]))
     left_rim = h_arr[left_peak_idx]
@@ -256,7 +265,7 @@ def detect_patterns(df):
                 patterns.append({"code": "Cup&Handle", "short": "Чашка", "name": "Чашка с ручкой"})
 
     # 3. Double Bottom (Двойное дно W)
-    sub = df.iloc[-90:]
+    sub = df_slice.iloc[-90:]
     sl, sh = sub["Low"].to_numpy(), sub["High"].to_numpy()
     mid = len(sl) // 2
     idx1 = int(np.argmin(sl[:mid - 5]))
@@ -270,7 +279,7 @@ def detect_patterns(df):
             patterns.append({"code": "DoubleBottom", "short": "Дв. дно", "name": "Двойное дно (W)"})
 
     # 4. Ascending Triangle (Восходящий треугольник)
-    t_sub = df.iloc[-60:]
+    t_sub = df_slice.iloc[-60:]
     th, tl = t_sub["High"].to_numpy(), t_sub["Low"].to_numpy()
     res_lvl = th.max()
     touches = int(np.sum(th >= res_lvl * 0.985))
@@ -281,87 +290,148 @@ def detect_patterns(df):
     return patterns
 
 
-def analyse(t, df, sector=""):
+def precompute_series(t, df, sector=""):
+    """Предрассчитывает все временные ряды индикаторов по тикеру для быстрого среза на любую дату."""
     c = df["Close"]
     v = df["Volume"]
     ema5, ema20, ema50 = (c.ewm(span=s, adjust=False).mean() for s in (5, 20, 50))
     sma20, sma50, sma100, sma200 = (c.rolling(s).mean() for s in (20, 50, 100, 200))
     td, td_str, td_mom = tci(df)
+
     w_df = weekly(df)
-    tw, _, _ = tci(w_df)
+    tw_s, _, _ = tci(w_df)
+    wc = w_df["Close"]
+    w_sma10 = wc.rolling(10).mean()
+    w_sma40 = wc.rolling(40).mean()
+    w_trend_s = pd.Series(
+        np.where((wc > w_sma10) & (w_sma10 > w_sma40), "sun",
+                 np.where((wc < w_sma10) & (w_sma10 < w_sma40), "rain", "cloud")),
+        index=w_df.index
+    )
+    # Проецируем недельные сигналы на дневной индекс строго без заглядывания в будущее (pad)
+    tw_daily = tw_s.reindex(df.index, method="pad").fillna(0).astype(int)
+    w_trend_daily = w_trend_s.reindex(df.index, method="pad").fillna("cloud")
+
     m_line, m_sig, m_hist = macd(c)
-    w = w_df["Close"]
-    hi52, lo52 = c.rolling(252, min_periods=200).max(), c.rolling(252, min_periods=200).min()
-    pos52 = (c - lo52) / (hi52 - lo52).replace(0, np.nan)
-    atr14 = float(atr(df, 14).iloc[-1])
+    hi52 = c.rolling(252, min_periods=200).max()
+    lo52 = c.rolling(252, min_periods=200).min()
+    pos52 = ((c - lo52) / (hi52 - lo52).replace(0, np.nan)).fillna(0.5)
+    atr14 = atr(df, 14)
 
-    vol_sma20 = float(v.rolling(20).mean().iloc[-1])
-    last_vol = float(v.iloc[-1])
-    rvol = round(last_vol / vol_sma20, 2) if vol_sma20 > 0 else 1.0
-    dollar_vol_m = round(float((c * v).rolling(20).mean().iloc[-1]) / 1e6, 1)
-    cmf20_val = cmf(df, 20).iloc[-1]
-    cmf20 = round(float(cmf20_val), 2) if pd.notna(cmf20_val) else 0.0
+    vol_sma20 = v.rolling(20).mean()
+    rvol_s = (v / vol_sma20.replace(0, np.nan)).fillna(1.0)
+    dollar_vol_s = ((c * v).rolling(20).mean() / 1e6).fillna(0.0)
+    cmf20_s = cmf(df, 20).fillna(0.0)
+    sctr_raw_s = sctr_raw_series(c)
+    tci_rank_s = (td_str * 1000 + td_mom.clip(-999, 999)).fillna(-1e6)
 
-    def chg(n):
-        return float(c.iloc[-1] / c.iloc[-1 - n] - 1) * 100 if len(c) > n else 0.0
-
-    def trend(close, fast, slow):
-        if close > fast > slow: return "sun"
-        if close < fast < slow: return "rain"
-        return "cloud"
-
-    last_close = float(c.iloc[-1])
-    last_high = float(df["High"].iloc[-1])
-    entry = round(last_high + 0.05 * atr14, 2)
-    stop = round(entry - 1.5 * atr14, 2)
-    target = round(entry + 3.0 * atr14, 2)
-
-    tci_rank_val = (td_str * 1000 + td_mom.clip(-999, 999)).fillna(-1e6)
     return {
         "symbol": t,
         "name": WATCH_NAMES.get(t, ""),
         "sector": sector,
-        "price": round(last_close, 2), "chg_d": round(chg(1), 2),
-        "volume": int(last_vol),
-        "rvol": rvol,
-        "dollar_vol": dollar_vol_m,
-        "cmf": cmf20,
-        "sctr_raw": sctr_raw_score(c),
+        "df": df,
+        "close": c.to_numpy(),
+        "high": df["High"].to_numpy(),
+        "low": df["Low"].to_numpy(),
+        "vol": v.to_numpy(),
+        "ema5": ema5.to_numpy(),
+        "ema20": ema20.to_numpy(),
+        "ema50": ema50.to_numpy(),
+        "sma20": sma20.to_numpy(),
+        "sma50": sma50.to_numpy(),
+        "sma100": sma100.to_numpy(),
+        "sma200": sma200.to_numpy(),
+        "td": td.to_numpy(),
+        "tw": tw_daily.to_numpy(),
+        "tci_score": tci_rank_s.to_numpy(),
+        "trend_w": w_trend_daily.to_numpy(),
+        "m_line": m_line.to_numpy(),
+        "m_sig": m_sig.to_numpy(),
+        "m_hist": m_hist.to_numpy(),
+        "hi52": hi52.to_numpy(),
+        "lo52": lo52.to_numpy(),
+        "pos52": pos52.to_numpy(),
+        "atr": atr14.to_numpy(),
+        "rvol": rvol_s.to_numpy(),
+        "dollar_vol": dollar_vol_s.to_numpy(),
+        "cmf": cmf20_s.to_numpy(),
+        "sctr_raw": sctr_raw_s.to_numpy(),
+    }
+
+
+def slice_row(st, i):
+    """Формирует срез показателей тикера st строго на индекс торгового дня i."""
+    c = st["close"]
+    last_close = float(c[i])
+    last_high = float(st["high"][i])
+    atr14 = float(st["atr"][i]) if not np.isnan(st["atr"][i]) else 0.0
+    entry = round(last_high + 0.05 * atr14, 2)
+    stop = round(entry - 1.5 * atr14, 2)
+    target = round(entry + 3.0 * atr14, 2)
+
+    s50 = float(st["sma50"][i])
+    s200 = float(st["sma200"][i])
+    if last_close > s50 > s200:
+        trend_d = "sun"
+    elif last_close < s50 < s200:
+        trend_d = "rain"
+    else:
+        trend_d = "cloud"
+
+    chg_1 = (last_close / float(c[i - 1]) - 1) * 100 if i >= 1 else 0.0
+    chg_5 = (last_close / float(c[i - 5]) - 1) * 100 if i >= 5 else 0.0
+    chg_21 = (last_close / float(c[i - 21]) - 1) * 100 if i >= 21 else 0.0
+
+    hi52_v = float(st["hi52"][i]) if not np.isnan(st["hi52"][i]) else last_close
+    lo52_v = float(st["lo52"][i]) if not np.isnan(st["lo52"][i]) else last_close
+
+    return {
+        "symbol": st["symbol"],
+        "name": st["name"],
+        "sector": st["sector"],
+        "price": round(last_close, 2),
+        "chg_d": round(chg_1, 2),
+        "volume": int(st["vol"][i]),
+        "rvol": round(float(st["rvol"][i]), 2),
+        "dollar_vol": round(float(st["dollar_vol"][i]), 1),
+        "cmf": round(float(st["cmf"][i]), 2),
+        "sctr_raw": float(st["sctr_raw"][i]),
         "sctr": 50.0,
         "atr": round(atr14, 2),
         "entry": entry,
         "stop": stop,
         "target": target,
-        "ema5_20": bool(ema5.iloc[-1] > ema20.iloc[-1]),
-        "ema20_50": bool(ema20.iloc[-1] > ema50.iloc[-1]),
-        "sma20_100": bool(sma20.iloc[-1] > sma100.iloc[-1]),
-        "sma50_200": bool(sma50.iloc[-1] > sma200.iloc[-1]),
+        "ema5_20": bool(st["ema5"][i] > st["ema20"][i]),
+        "ema20_50": bool(st["ema20"][i] > st["ema50"][i]),
+        "sma20_100": bool(st["sma20"][i] > st["sma100"][i]),
+        "sma50_200": bool(s50 > s200),
         "ma_vals": {
-            "ema5": round(float(ema5.iloc[-1]), 2),
-            "ema20": round(float(ema20.iloc[-1]), 2),
-            "ema50": round(float(ema50.iloc[-1]), 2),
-            "sma20": round(float(sma20.iloc[-1]), 2),
-            "sma50": round(float(sma50.iloc[-1]), 2),
-            "sma100": round(float(sma100.iloc[-1]), 2),
-            "sma200": round(float(sma200.iloc[-1]), 2),
+            "ema5": round(float(st["ema5"][i]), 2),
+            "ema20": round(float(st["ema20"][i]), 2),
+            "ema50": round(float(st["ema50"][i]), 2),
+            "sma20": round(float(st["sma20"][i]), 2),
+            "sma50": round(s50, 2),
+            "sma100": round(float(st["sma100"][i]), 2),
+            "sma200": round(s200, 2),
         },
-        "hi52": round(float(hi52.iloc[-1]), 2),
-        "lo52": round(float(lo52.iloc[-1]), 2),
-        "above50": bool(last_close > sma50.iloc[-1]),
-        "above200": bool(last_close > sma200.iloc[-1]),
-        "tci_d": int(td.iloc[-1]), "tci_w": int(tw.iloc[-1]),
-        "tci_score": float(tci_rank_val.iloc[-1]),
-        "tci_hist": tci_rank_val.tolist(),
-        "trend_d": trend(last_close, sma50.iloc[-1], sma200.iloc[-1]),
-        "trend_w": trend(w.iloc[-1], w.rolling(10).mean().iloc[-1], w.rolling(40).mean().iloc[-1]),
-        "week": round(chg(5), 2), "month": round(chg(21), 2),
-        "adv": bool(last_close > c.iloc[-2]),
-        "new_hi": bool(last_close >= hi52.iloc[-1]), "new_lo": bool(last_close <= lo52.iloc[-1]),
-        "macd_up": bool(m_line.iloc[-1] > m_sig.iloc[-1]),
-        "macd_pos": bool(m_line.iloc[-1] > 0),
-        "hist_up": bool(m_hist.iloc[-1] > m_hist.iloc[-2]),
-        "pos52_hist": pos52.fillna(-1).tolist(),
-        "pos52": float(pos52.iloc[-1]) if pd.notna(pos52.iloc[-1]) else 0.5,
+        "hi52": round(hi52_v, 2),
+        "lo52": round(lo52_v, 2),
+        "above50": bool(last_close > s50),
+        "above200": bool(last_close > s200),
+        "tci_d": int(st["td"][i]),
+        "tci_w": int(st["tw"][i]),
+        "tci_score": float(st["tci_score"][i]),
+        "trend_d": trend_d,
+        "trend_w": str(st["trend_w"][i]),
+        "week": round(chg_5, 2),
+        "month": round(chg_21, 2),
+        "adv": bool(last_close > float(c[i - 1])) if i >= 1 else False,
+        "new_hi": bool(last_close >= hi52_v),
+        "new_lo": bool(last_close <= lo52_v),
+        "macd_up": bool(st["m_line"][i] > st["m_sig"][i]),
+        "macd_pos": bool(st["m_line"][i] > 0),
+        "hist_up": bool(st["m_hist"][i] > st["m_hist"][i - 1]) if i >= 1 else False,
+        "pos52": float(st["pos52"][i]),
     }
 
 
@@ -375,18 +445,18 @@ def assign_sctr_percentiles(sp500_rows):
         r["sctr"] = round((idx / max(1, n - 1)) * 99.9, 1)
 
 
-def build_weekly_chart_data(df, bars=95):
-    """Формирует недельные свечи, объёмы, скользящие средние и уровни поддержки для графика идеи."""
+def build_full_weekly_candles(df):
+    """Формирует полную историю недельных свечей для последующей нарезки по датам в браузере."""
     w = weekly(df).copy()
     w["ema20"] = w["Close"].ewm(span=20, adjust=False).mean()
     w["sma50"] = w["Close"].rolling(50).mean()
     w["sma200d"] = w["Close"].rolling(40).mean()
     w["vsma20"] = w["Volume"].rolling(20).mean()
 
-    tail = w.tail(bars)
     candles = []
-    for idx, row in tail.iterrows():
+    for idx, row in w.iterrows():
         candles.append({
+            "iso": idx.strftime("%Y-%m-%d"),
             "d": idx.strftime("%d.%m.%y"),
             "o": round(float(row["Open"]), 2),
             "h": round(float(row["High"]), 2),
@@ -398,19 +468,7 @@ def build_weekly_chart_data(df, bars=95):
             "s50": round(float(row["sma50"]), 2) if pd.notna(row["sma50"]) else None,
             "s200": round(float(row["sma200d"]), 2) if pd.notna(row["sma200d"]) else None,
         })
-
-    recent_6 = round(float(w["Low"].tail(6).min()), 2)
-    recent_16 = round(float(w["Low"].tail(16).min()), 2)
-    recent_52 = round(float(w["Low"].tail(52).min()), 2)
-    res_16 = round(float(w["High"].tail(16).max()), 2)
-
-    return {
-        "candles": candles,
-        "sup1": recent_6,
-        "sup2": recent_16,
-        "sup52": recent_52,
-        "res1": res_16,
-    }
+    return candles
 
 
 def build_idea_analysis(r, s_rank, pats):
@@ -454,7 +512,6 @@ def build_idea_analysis(r, s_rank, pats):
     if not pros:
         pros.append("аптренд выше SMA50/200")
 
-    # Минусы и риски
     cons = []
     if r["tci_d"] == -1:
         cons.append("tci.d в минусе")
@@ -491,7 +548,6 @@ def build_idea_analysis(r, s_rank, pats):
     if not cons:
         cons.append("явных технических минусов нет")
 
-    # Итог: почему всё-таки покупать
     if pats and r["rvol"] < 1.0:
         verdict = (
             "Цена ещё сжата в фигуре до пробоя — низкий объём в консолидации нормален. "
@@ -548,21 +604,22 @@ def breadth(rows):
     tci_minus = sum(r["tci_d"] == -1 for r in rows)
     tci_pos = (tci_plus - tci_minus) / len(rows) / 2 + 0.5
     pos_avg = float(np.mean([r["pos52"] for r in rows]))
-    return b, score, tci_pos, pos_avg, [tci_plus, len(rows) - tci_plus - tci_minus, tci_minus]
+    return b, score, round(tci_pos, 4), round(pos_avg, 4), [tci_plus, len(rows) - tci_plus - tci_minus, tci_minus]
 
 
-def rank_table(rows, key):
+def rank_table_at(sector_states, i, key):
     def ranks(off):
-        vals = {r["symbol"]: r[key][-1 - off] for r in rows}
+        idx = max(0, i - off)
+        vals = {st["symbol"]: float(st[key][idx]) for st in sector_states}
         order = sorted(vals, key=lambda s: -vals[s])
-        return {s: i + 1 for i, s in enumerate(order)}
+        return {s: pos + 1 for pos, s in enumerate(order)}
     now, d, w, m = ranks(0), ranks(1), ranks(5), ranks(21)
     return sorted([{"symbol": s, "pos": p, "day": d[s] - p, "week": w[s] - p, "month": m[s] - p}
                    for s, p in now.items()], key=lambda x: x["pos"])
 
 
-def pick_ideas(sp500_rows, raw_data, rank_tci, demo=False, limit=15):
-    """Отбирает акции в аптренде с бычьим сигналом, определяет капитализацию, SCTR, плюсы, минусы и вердикт."""
+def pick_ideas_at(sp500_rows, states, i, rank_tci, demo=False, limit=15):
+    """Отбирает идеи на покупку строго по данным на индекс торгового дня i."""
     sec_pos = {r["symbol"]: r["pos"] for r in rank_tci}
     candidates = []
     for r in sp500_rows:
@@ -571,13 +628,13 @@ def pick_ideas(sp500_rows, raw_data, rank_tci, demo=False, limit=15):
         in_uptrend = r["above50"] and r["above200"] and r["sma50_200"] and r["trend_w"] == "sun"
         has_signal = (r["tci_d"] == 1) or (r["ema5_20"] and r["adv"] and r["hist_up"])
         if in_uptrend and has_signal:
-            pats = detect_patterns(raw_data[r["symbol"]])
+            df_slice = states[r["symbol"]]["df"].iloc[:i + 1]
+            pats = detect_patterns(df_slice)
             s_rank = sec_pos.get(r["sector"], 99)
             candidates.append((s_rank, -len(pats), -r["sctr"], -r["tci_score"], r, pats))
     candidates.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
     ideas = []
     for s_rank, _, _, _, r, pats in candidates[:limit]:
-        chart = build_weekly_chart_data(raw_data[r["symbol"]], bars=95)
         mcap = get_market_cap(r["symbol"], demo=demo)
         pros, cons, verdict = build_idea_analysis(r, s_rank, pats)
         ideas.append({
@@ -608,7 +665,6 @@ def pick_ideas(sp500_rows, raw_data, rank_tci, demo=False, limit=15):
             "ma_vals": r["ma_vals"],
             "hi52": r["hi52"],
             "lo52": r["lo52"],
-            "chart": chart,
         })
     return ideas
 
@@ -619,37 +675,86 @@ def main():
     sp500_tickers = list(sp500_map.keys())
     all_t = list(dict.fromkeys(WATCHLIST + sp500_tickers))
     data = load_demo(all_t) if demo else load_yahoo(all_t)
-    rows = {t: analyse(t, df, sp500_map.get(t, "")) for t, df in data.items()}
-    sp500_rows = [rows[t] for t in sp500_tickers if t in rows]
-    assign_sctr_percentiles(sp500_rows)
 
-    sectors = [rows[t] for t in WATCHLIST if t.startswith("XL") and t in rows]
-    rank_tci, rank_52 = rank_table(sectors, "tci_hist"), rank_table(sectors, "pos52_hist")
-    sec_pos = {r["symbol"]: r["pos"] for r in rank_tci}
-    watch = []
-    for t in WATCHLIST:
-        if t in rows:
-            item = dict(rows[t])
-            item["sec_rank"] = sec_pos.get(t, 99)
-            watch.append(item)
+    # Приводим все тикеры к единому торговому календарю (по SPY)
+    ref_sym = "SPY" if "SPY" in data else next(iter(data))
+    ref_index = data[ref_sym].index
+    states = {}
+    for t, df in data.items():
+        aligned = df.reindex(ref_index).ffill()
+        if aligned["Close"].notna().sum() > 260:
+            states[t] = precompute_series(t, aligned, sp500_map.get(t, ""))
 
-    b, score, tci_pos, pos_avg, tci_counts = breadth(sp500_rows)
-    ideas = pick_ideas(sp500_rows, data, rank_tci, demo=demo, limit=15)
-    for r in watch:
-        r.pop("tci_hist", None); r.pop("pos52_hist", None); r.pop("sctr_raw", None)
-    for r in rows.values():
-        r.pop("tci_hist", None); r.pop("pos52_hist", None); r.pop("sctr_raw", None)
-    asof = max(df.index[-1] for df in data.values()).strftime("%d.%m.%y")
-    status = "бычий" if score > 0 else "медвежий" if score < 0 else "нейтральный"
-    payload = json.dumps({"watch": watch, "breadth": b, "score": score, "status": status,
-                          "tci_pos": tci_pos, "tci_counts": tci_counts, "pos_avg": pos_avg,
-                          "rank_tci": rank_tci, "rank_52": rank_52, "ideas": ideas,
-                          "asof": asof}, ensure_ascii=False)
+    n_bars = len(ref_index)
+    start_idx = max(255, n_bars - MAX_SNAPSHOTS)
+    sector_states = [states[t] for t in WATCHLIST if t.startswith("XL") and t in states]
+    sp500_active = [t for t in sp500_tickers if t in states]
+
+    snapshots = {}
+    dates_iso = []
+    idea_symbols_used = set()
+
+    print(f"Формирование исторических срезов ({n_bars - start_idx} торговых дней)...")
+    for i in range(start_idx, n_bars):
+        d_ts = ref_index[i]
+        d_iso = d_ts.strftime("%Y-%m-%d")
+        d_ru = d_ts.strftime("%d.%m.%y")
+
+        sp500_rows = [slice_row(states[t], i) for t in sp500_active]
+        assign_sctr_percentiles(sp500_rows)
+
+        rank_tci = rank_table_at(sector_states, i, "tci_score")
+        rank_52 = rank_table_at(sector_states, i, "pos52")
+        sec_pos = {r["symbol"]: r["pos"] for r in rank_tci}
+
+        watch = []
+        for t in WATCHLIST:
+            if t in states:
+                w_item = slice_row(states[t], i)
+                w_item["sec_rank"] = sec_pos.get(t, 99)
+                for k in ("sctr_raw", "sctr", "atr", "entry", "stop", "target", "ma_vals", "hi52", "lo52"):
+                    w_item.pop(k, None)
+                watch.append(w_item)
+
+        b, score, tci_pos, pos_avg, tci_counts = breadth(sp500_rows)
+        ideas = pick_ideas_at(sp500_rows, states, i, rank_tci, demo=demo, limit=15)
+        for id_item in ideas:
+            idea_symbols_used.add(id_item["symbol"])
+
+        status = "бычий" if score > 0 else "медвежий" if score < 0 else "нейтральный"
+        snapshots[d_iso] = {
+            "asof": d_ru,
+            "watch": watch,
+            "breadth": b,
+            "score": score,
+            "status": status,
+            "tci_pos": tci_pos,
+            "tci_counts": tci_counts,
+            "pos_avg": pos_avg,
+            "rank_tci": rank_tci,
+            "rank_52": rank_52,
+            "ideas": ideas,
+        }
+        dates_iso.append(d_iso)
+
+    charts = {}
+    for sym in sorted(idea_symbols_used):
+        charts[sym] = build_full_weekly_candles(states[sym]["df"])
+
+    latest_iso = dates_iso[-1]
+    latest_snap = snapshots[latest_iso]
+    payload = json.dumps({
+        "dates": dates_iso,
+        "latest": latest_iso,
+        "snapshots": snapshots,
+        "charts": charts,
+    }, ensure_ascii=False, separators=(",", ":"))
+
     with open(TEMPLATE, encoding="utf-8") as f:
         html = f.read().replace("/*__DATA__*/null", payload)
     with open(OUT_FILE, "w", encoding="utf-8") as f:
         f.write(html)
-    print(f"Готово: {OUT_FILE} | статус: {score:+d} | TCI+/0/-: {tci_counts} | S&P 500: {len(sp500_rows)} | идей: {len(ideas)}")
+    print(f"Готово: {OUT_FILE} | дней в истории: {len(dates_iso)} ({dates_iso[0]} .. {latest_iso}) | статус: {latest_snap['score']:+d} | идей: {len(latest_snap['ideas'])}")
 
 
 if __name__ == "__main__":
