@@ -24,6 +24,35 @@
   .tb-hint{font-size:12px;color:#b45309;font-weight:500}
   .tb-live{font-size:12px;color:#15803d;font-weight:600}
 
+  /* Портфель / Мои сделки */
+  .pf-top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .pf-stats{display:flex;flex-wrap:wrap;gap:14px;font-size:13px}
+  .pf-stat{background:#f8fafc;border:1px solid #e2e8f0;border-radius:5px;padding:6px 11px}
+  .pf-stat span{color:#64748b;font-size:11px;display:block}
+  .pf-stat b{font-size:14px;color:#0f172a}
+  .pf-actions{display:flex;flex-wrap:wrap;gap:6px}
+  .pf-form{display:none;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:12px;margin-bottom:14px}
+  .pf-form.open{display:block}
+  .pf-form-grid{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+  .pf-field{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:#475569;font-weight:600}
+  .pf-field input{padding:5px 8px;border:1px solid #cbd5e1;border-radius:4px;font-size:13px;width:96px;background:#fff}
+  .pf-field input[type="date"]{width:128px}
+  .pf-field input.sym-in{width:82px;text-transform:uppercase;font-weight:700}
+  .rec-badge{padding:3px 7px;border-radius:4px;font-weight:700;font-size:11px;display:inline-block;white-space:nowrap}
+  .rec-sell{background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5}
+  .rec-be{background:#fef3c7;color:#b45309;border:1px solid #fcd34d}
+  .rec-hold{background:#dcfce7;color:#15803d;border:1px solid #86efac}
+  .rec-reason{display:block;font-size:11px;color:#4b5563;margin-top:2px;line-height:1.25}
+  .act-btn{padding:3px 7px;border-radius:4px;border:1px solid #cbd5e1;background:#fff;font-size:11px;cursor:pointer;font-weight:600;margin:1px}
+  .act-btn:hover{background:#f1f5f9}
+  .act-btn.buy{background:#ecfdf5;color:#047857;border-color:#6ee7b7}
+  .act-btn.buy:hover{background:#d1fae5}
+  .act-btn.be{background:#fffbeb;color:#b45309;border-color:#fcd34d}
+  .act-btn.close{background:#eff6ff;color:#1d4ed8;border-color:#93c5fd}
+  .act-btn.del{color:#b91c1c;border-color:#fecaca}
+  .hist-box{margin-top:12px;font-size:12.5px}
+  .hist-box summary{cursor:pointer;font-weight:600;color:#475569;padding:4px 0}
+
   table{border-collapse:collapse;width:100%;font-size:13px}
   th{font-weight:600;font-size:11px;color:#555;cursor:pointer;user-select:none;padding:6px 5px;border-bottom:2px solid #ddd;white-space:nowrap}
   th:hover{color:#000} td{padding:6px 5px;border-bottom:1px solid #eee;text-align:center}
@@ -71,12 +100,12 @@
   .sctr-lo{background:#f3f4f6;color:#4b5563;border:1px solid #d1d5db}
   td.pat-col{max-width:86px;white-space:normal;line-height:1.2}
   .pat-badge{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;padding:1px 5px;border-radius:3px;font-weight:600;font-size:10px;display:inline-block;margin:1px}
-  td.pm-col{text-align:left;font-size:11px;min-width:170px;max-width:215px;line-height:1.35}
+  td.pm-col{text-align:left;font-size:11px;min-width:165px;max-width:210px;line-height:1.35}
   .pm-plus{color:#15803d;margin-bottom:3px}
   .pm-minus{color:#b91c1c}
-  td.why-col{text-align:left;font-size:11.5px;color:#374151;min-width:185px;max-width:255px;line-height:1.35}
-  #ideas{font-size:12.5px}
-  #ideas td,#ideas th{padding:5px 4px}
+  td.why-col{text-align:left;font-size:11.5px;color:#374151;min-width:175px;max-width:240px;line-height:1.35}
+  #ideas,#pfTable{font-size:12.5px}
+  #ideas td,#ideas th,#pfTable td,#pfTable th{padding:5px 4px}
   tr.clickable{cursor:pointer}
   tr.clickable:hover{background:#f0f6ff}
   .note{font-size:12px;color:#777;margin-top:30px}
@@ -133,6 +162,58 @@
     <div class="rk-col"><h2>52-High/Low Range</h2><div class="card"><table id="r52"></table></div></div>
     <div class="rk-insight"><h2>Ротация капитала (разбор)</h2><div class="card" id="rkAnalysis"></div></div>
   </div>
+
+  <h2 id="pfHeading">Мои сделки (Портфель)</h2>
+  <div class="card">
+    <div class="pf-top">
+      <div class="pf-stats" id="pfStats"></div>
+      <div class="pf-actions">
+        <button class="tb-btn primary" id="btnTogglePfForm">+ Добавить сделку</button>
+        <button class="tb-btn" id="btnExportPf" title="Сохранить сделки в файл JSON">⬇ Бэкап</button>
+        <button class="tb-btn" id="btnImportPf" title="Загрузить сделки из файла JSON">⬆ Загрузить</button>
+        <input type="file" id="pfFileInput" accept=".json" style="display:none">
+      </div>
+    </div>
+
+    <div class="pf-form" id="pfForm">
+      <div class="pf-form-grid">
+        <label class="pf-field">Тикер
+          <input type="text" id="pfSym" class="sym-in" placeholder="AAPL">
+        </label>
+        <label class="pf-field">Дата покупки
+          <input type="date" id="pfDate">
+        </label>
+        <label class="pf-field">Цена покупки ($)
+          <input type="number" id="pfPrice" step="0.01" min="0.01" placeholder="0.00">
+        </label>
+        <label class="pf-field">Кол-во (шт.)
+          <input type="number" id="pfShares" step="1" min="1" placeholder="10">
+        </label>
+        <label class="pf-field">Стоп-лосс ($)
+          <input type="number" id="pfStop" step="0.01" min="0.01" placeholder="авто">
+        </label>
+        <label class="pf-field">Цель ($)
+          <input type="number" id="pfTarget" step="0.01" min="0.01" placeholder="авто">
+        </label>
+        <div style="display:flex;gap:6px">
+          <button class="tb-btn primary" id="btnSaveTrade">Сохранить сделку</button>
+          <button class="tb-btn" id="btnCancelTrade">Отмена</button>
+        </div>
+      </div>
+    </div>
+
+    <div style="overflow-x:auto">
+      <table id="pfTable"></table>
+    </div>
+
+    <details class="hist-box" id="pfHistoryBox" style="display:none">
+      <summary id="pfHistorySummary">История закрытых сделок (0)</summary>
+      <div style="overflow-x:auto;margin-top:8px">
+        <table id="pfHistTable"></table>
+      </div>
+    </details>
+  </div>
+
   <h2>Идеи на покупку на <span id="ideasDate"></span> (S&amp;P 500 — тренд + импульс + фигуры ТА, нажмите на строку для графика)</h2>
   <div class="card">
     <div class="calc">
@@ -174,6 +255,7 @@
 const RAW = /*__DATA__*/null;
 const DATES = RAW.dates || [];
 const LATEST_ISO = RAW.latest;
+const UNIVERSE = RAW.universe || {};
 let currentIso = LATEST_ISO;
 let D = RAW.snapshots[currentIso];
 
@@ -184,7 +266,7 @@ const tciIcon = v => v>0?'<span class="ar up" title="TCI+">↑</span>':v<0?'<spa
 const icon = t => ({sun:'☀️',cloud:'☁️',rain:'🌧️'})[t];
 const pct = v => `<span class="${v>=0?'pos':'neg'}">${v>=0?'+':''}${v.toFixed(2)}%</span>`;
 const fmtPctPlain = v => `${v>=0?'+':''}${v.toFixed(2)}%`;
-const fmtIsoRu = iso => { const [y,m,d] = iso.split('-'); return `${d}.${m}.${y.slice(2)}`; };
+const fmtIsoRu = iso => { if(!iso || !iso.includes('-')) return iso || '-'; const [y,m,d] = iso.split('-'); return `${d}.${m}.${y.slice(2)}`; };
 
 function resolveNearestTradingDate(targetIso){
   if(!DATES.length) return LATEST_ISO;
@@ -238,9 +320,339 @@ function setDashboardDate(targetIso){
   rank('rtci', D.rank_tci);
   rank('r52', D.rank_52);
   drawRotationAnalysis();
+  drawPortfolio();
   drawIdeas();
 }
 
+/* ==================== ПОРТФЕЛЬ / МОИ СДЕЛКИ ==================== */
+const PF_KEY = 'market_dashboard_trades_v1';
+function loadTrades(){
+  try {
+    const raw = localStorage.getItem(PF_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch(e){ return []; }
+}
+function saveTrades(list){
+  try { localStorage.setItem(PF_KEY, JSON.stringify(list)); } catch(e){}
+}
+
+function getStockSnapshotForPortfolio(sym){
+  const s = sym.toUpperCase().trim();
+  // В актуальном режиме берём из полного справочника UNIVERSE (все S&P 500 + ETF)
+  if(currentIso === LATEST_ISO && UNIVERSE[s]) return UNIVERSE[s];
+  // В режиме истории ищем в срезе идей или watch, иначе берём актуальный UNIVERSE как ориентир
+  const fromIdeas = (D.ideas || []).find(x => x.symbol === s);
+  if(fromIdeas) return fromIdeas;
+  const fromWatch = (D.watch || []).find(x => x.symbol === s);
+  if(fromWatch) return fromWatch;
+  return UNIVERSE[s] || null;
+}
+
+function evaluateTradeRecommendation(trade, mkt){
+  if(!mkt){
+    return { cls: 'rec-hold', label: 'НЕТ ДАННЫХ', reason: 'Тикер не найден в базе S&P 500' };
+  }
+  const cur = mkt.price;
+  const entry = trade.entry;
+  const stop = trade.stop;
+  const target = trade.target;
+  const initRisk = Math.max(0.01, entry - (trade.initStop || stop));
+  const rMult = (cur - entry) / initRisk;
+
+  // 1. Сработал стоп-лосс
+  if(stop && cur <= stop){
+    return {
+      cls: 'rec-sell',
+      label: 'ПРОДАВАТЬ (Стоп)',
+      reason: `Цена $${cur} достигла/пробила ваш стоп $${stop.toFixed(2)}`
+    };
+  }
+  // 2. Слом среднесрочного тренда
+  const belowSma50 = mkt.ma_vals && mkt.ma_vals.sma50 && cur < mkt.ma_vals.sma50;
+  if(belowSma50 && mkt.tci_d === -1){
+    return {
+      cls: 'rec-sell',
+      label: 'ПРОДАВАТЬ (Слом)',
+      reason: `Цена ушла ниже SMA50 ($${mkt.ma_vals.sma50}) при медвежьем импульсе tci.d ↓`
+    };
+  }
+  // 3. Достигнута цель и импульс затухает
+  if(target && cur >= target && (!mkt.ema5_20 || mkt.tci_d === -1)){
+    return {
+      cls: 'rec-sell',
+      label: 'ПРОДАВАТЬ (Цель)',
+      reason: `Цель $${target.toFixed(2)} взята, краткосрочный импульс замедляется`
+    };
+  }
+  // 4. Пора перенести стоп в безубыток
+  if(rMult >= 1.0 && stop && stop < entry){
+    return {
+      cls: 'rec-be',
+      label: 'СТОП В Б/У',
+      reason: `Прибыль +${rMult.toFixed(1)}R — перенесите стоп на цену покупки $${entry.toFixed(2)}`
+    };
+  }
+  // 5. Предупреждение о локальной слабости при сохранении основного тренда
+  if(mkt.tci_d === -1 && !mkt.ema5_20){
+    return {
+      cls: 'rec-be',
+      label: 'ДЕРЖАТЬ (Внимание)',
+      reason: `Краткосрочный откат (tci.d ↓), но тренд выше SMA50 и стоп $${stop ? stop.toFixed(2) : '-'} не задет`
+    };
+  }
+  // 6. Всё в порядке — держим по тренду
+  const targetNote = target && cur >= target ? `Цель $${target.toFixed(2)} превышена, тренд сильный — можно тралить стоп` : `Аптренд и импульс сохраняются, стоп $${stop ? stop.toFixed(2) : '-'}`;
+  return {
+    cls: 'rec-hold',
+    label: 'ДЕРЖАТЬ',
+    reason: targetNote
+  };
+}
+
+function openTradeForm(prefill){
+  $('pfForm').classList.add('open');
+  $('pfSym').value = prefill && prefill.symbol ? prefill.symbol : '';
+  $('pfDate').value = prefill && prefill.date ? prefill.date : currentIso;
+  $('pfPrice').value = prefill && prefill.price ? prefill.price : '';
+  $('pfShares').value = prefill && prefill.shares ? prefill.shares : '';
+  $('pfStop').value = prefill && prefill.stop ? prefill.stop : '';
+  $('pfTarget').value = prefill && prefill.target ? prefill.target : '';
+  $('pfHeading').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('pfSym').focus();
+}
+
+function drawPortfolio(){
+  const allTrades = loadTrades();
+  const openTrades = allTrades.filter(t => t.status !== 'closed');
+  const closedTrades = allTrades.filter(t => t.status === 'closed');
+
+  let totalInvested = 0;
+  let totalCurrent = 0;
+  openTrades.forEach(t => {
+    const mkt = getStockSnapshotForPortfolio(t.symbol);
+    const curP = mkt ? mkt.price : t.entry;
+    totalInvested += t.entry * t.shares;
+    totalCurrent += curP * t.shares;
+  });
+  const unrealUsd = totalCurrent - totalInvested;
+  const unrealPct = totalInvested > 0 ? (unrealUsd / totalInvested) * 100 : 0;
+
+  let realUsd = 0;
+  closedTrades.forEach(t => {
+    realUsd += ((t.closePrice || t.entry) - t.entry) * t.shares;
+  });
+
+  $('pfStats').innerHTML = `
+    <div class="pf-stat"><span>Открыто позиций</span><b>${openTrades.length}</b></div>
+    <div class="pf-stat"><span>Вложено</span><b>$${totalInvested.toFixed(0)}</b></div>
+    <div class="pf-stat"><span>Текущая стоимость</span><b>$${totalCurrent.toFixed(0)}</b></div>
+    <div class="pf-stat"><span>Открытый результат</span><b class="${unrealUsd>=0?'pos':'neg'}">${unrealUsd>=0?'+':''}$${unrealUsd.toFixed(0)} (${unrealPct>=0?'+':''}${unrealPct.toFixed(2)}%)</b></div>
+    <div class="pf-stat"><span>Закрыто (история)</span><b class="${realUsd>=0?'pos':'neg'}">${realUsd>=0?'+':''}$${realUsd.toFixed(0)}</b></div>
+  `;
+
+  if(!openTrades.length){
+    $('pfTable').innerHTML = '<tr><td style="color:#64748b;padding:12px">У вас пока нет открытых сделок. Нажмите <b>«+ Купил»</b> в таблице идей ниже или <b>«+ Добавить сделку»</b> сверху.</td></tr>';
+  } else {
+    $('pfTable').innerHTML = '<tr><th>тикер / дата</th><th>куплено</th><th>тек. цена</th><th>прибыль / R</th><th>tci.d</th><th>tci.w</th><th>ema5<br>ema20</th><th>ema20<br>ema50</th><th>sma20<br>sma100</th><th>sma50<br>sma200</th><th>trend<br>Д / Н</th><th>RVOL</th><th>стоп / цель</th><th>рекомендация</th><th>действия</th></tr>' +
+      openTrades.map(t => {
+        const mkt = getStockSnapshotForPortfolio(t.symbol);
+        const curP = mkt ? mkt.price : t.entry;
+        const chgD = mkt ? mkt.chg_d : 0;
+        const invested = t.entry * t.shares;
+        const pnlUsd = (curP - t.entry) * t.shares;
+        const pnlPct = t.entry > 0 ? ((curP - t.entry) / t.entry) * 100 : 0;
+        const initRisk = Math.max(0.01, t.entry - (t.initStop || t.stop || t.entry * 0.95));
+        const rVal = (curP - t.entry) / initRisk;
+        const rec = evaluateTradeRecommendation(t, mkt);
+        const canBe = rVal >= 1.0 && t.stop && t.stop < t.entry;
+
+        const sigHtml = mkt ? `
+          <td>${tciIcon(mkt.tci_d)}</td>
+          <td>${tciIcon(mkt.tci_w)}</td>
+          <td>${arrow(mkt.ema5_20)}</td>
+          <td>${arrow(mkt.ema20_50)}</td>
+          <td>${arrow(mkt.sma20_100)}</td>
+          <td>${arrow(mkt.sma50_200)}</td>
+          <td>${icon(mkt.trend_d)}${icon(mkt.trend_w)}</td>
+          <td class="${(mkt.rvol||1)>=1.2?'pos':'neu'}"><b>${(mkt.rvol||1).toFixed(2)}x</b></td>
+        ` : '<td colspan="8" style="color:#999">нет данных</td>';
+
+        return `<tr class="clickable" data-tid="${t.id}" title="Нажмите, чтобы открыть недельный график с вашими уровнями сделки">
+          <td class="sym">${t.symbol} 📈<span class="desc">${fmtIsoRu(t.date)}</span></td>
+          <td><b>$${t.entry.toFixed(2)}</b> × ${t.shares}<span class="desc">$${invested.toFixed(0)}</span></td>
+          <td><span class="small ${chgD>=0?'pos':'neg'}">${chgD>=0?'+':''}${chgD}%</span><b>$${curP.toFixed(2)}</b></td>
+          <td class="${pnlUsd>=0?'pos':'neg'}"><b>${pnlUsd>=0?'+':''}$${pnlUsd.toFixed(0)}</b> (${pnlPct>=0?'+':''}${pnlPct.toFixed(1)}%)<span class="small"><b>${rVal>=0?'+':''}${rVal.toFixed(2)}R</b></span></td>
+          ${sigHtml}
+          <td><span class="neg">${t.stop ? '$'+t.stop.toFixed(2) : '-'}</span><span class="small pos">${t.target ? '$'+t.target.toFixed(2) : '-'}</span></td>
+          <td style="text-align:left;max-width:210px;white-space:normal"><span class="rec-badge ${rec.cls}">${rec.label}</span><span class="rec-reason">${rec.reason}</span></td>
+          <td onclick="event.stopPropagation()" style="white-space:nowrap">
+            ${canBe ? `<button class="act-btn be" data-act="be" data-id="${t.id}" title="Перенести стоп на цену входа">Б/У</button>` : ''}
+            <button class="act-btn close" data-act="close" data-id="${t.id}" title="Зафиксировать и перенести в историю">Закрыть</button>
+            <button class="act-btn del" data-act="del" data-id="${t.id}" title="Удалить запись">✕</button>
+          </td>
+        </tr>`;
+      }).join('');
+
+    $('pfTable').querySelectorAll('tr.clickable').forEach(tr => {
+      tr.addEventListener('click', () => {
+        const trade = openTrades.find(x => x.id === tr.dataset.tid);
+        if(!trade) return;
+        const mkt = getStockSnapshotForPortfolio(trade.symbol);
+        if(!mkt) return;
+        openIdeaModal({
+          ...mkt,
+          entry: trade.entry,
+          stop: trade.stop || mkt.stop,
+          target: trade.target || mkt.target,
+          isPortfolioTrade: true,
+        });
+      });
+    });
+
+    $('pfTable').querySelectorAll('button[data-act]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.id;
+        const act = btn.dataset.act;
+        const list = loadTrades();
+        const idx = list.findIndex(x => x.id === id);
+        if(idx < 0) return;
+
+        if(act === 'be'){
+          list[idx].stop = list[idx].entry;
+          saveTrades(list);
+          drawPortfolio();
+        } else if(act === 'close'){
+          const mkt = getStockSnapshotForPortfolio(list[idx].symbol);
+          const defPrice = mkt ? mkt.price : list[idx].entry;
+          const ans = prompt(`По какой цене закрыли ${list[idx].symbol}? ($)`, defPrice);
+          if(ans === null) return;
+          const cp = parseFloat(ans.replace(',', '.'));
+          if(!cp || cp <= 0) return;
+          list[idx].status = 'closed';
+          list[idx].closePrice = cp;
+          list[idx].closeDate = currentIso;
+          saveTrades(list);
+          drawPortfolio();
+        } else if(act === 'del'){
+          if(!confirm(`Удалить сделку ${list[idx].symbol}?`)) return;
+          list.splice(idx, 1);
+          saveTrades(list);
+          drawPortfolio();
+        }
+      });
+    });
+  }
+
+  // История закрытых сделок
+  if(closedTrades.length){
+    $('pfHistoryBox').style.display = 'block';
+    const wins = closedTrades.filter(t => (t.closePrice || t.entry) > t.entry).length;
+    const winRate = ((wins / closedTrades.length) * 100).toFixed(0);
+    $('pfHistorySummary').textContent = `История закрытых сделок (${closedTrades.length}) — Win Rate: ${winRate}%, итог: ${realUsd >= 0 ? '+' : ''}$${realUsd.toFixed(0)}`;
+    $('pfHistTable').innerHTML = '<tr><th>тикер</th><th>дата входа</th><th>дата выхода</th><th>вход</th><th>выход</th><th>кол-во</th><th>итог ($)</th><th>итог (%)</th><th></th></tr>' +
+      closedTrades.slice().reverse().map(t => {
+        const cp = t.closePrice || t.entry;
+        const pnl = (cp - t.entry) * t.shares;
+        const pctPnl = t.entry > 0 ? ((cp - t.entry) / t.entry) * 100 : 0;
+        return `<tr>
+          <td class="sym">${t.symbol}</td>
+          <td>${fmtIsoRu(t.date)}</td>
+          <td>${fmtIsoRu(t.closeDate || '')}</td>
+          <td>$${t.entry.toFixed(2)}</td>
+          <td>$${cp.toFixed(2)}</td>
+          <td>${t.shares} шт.</td>
+          <td class="${pnl>=0?'pos':'neg'}"><b>${pnl>=0?'+':''}$${pnl.toFixed(0)}</b></td>
+          <td class="${pctPnl>=0?'pos':'neg'}">${pctPnl>=0?'+':''}${pctPnl.toFixed(2)}%</td>
+          <td><button class="act-btn del" data-delhist="${t.id}" title="Удалить из истории">✕</button></td>
+        </tr>`;
+      }).join('');
+    $('pfHistTable').querySelectorAll('button[data-delhist]').forEach(b => {
+      b.addEventListener('click', () => {
+        const list = loadTrades().filter(x => x.id !== b.dataset.delhist);
+        saveTrades(list);
+        drawPortfolio();
+      });
+    });
+  } else {
+    $('pfHistoryBox').style.display = 'none';
+  }
+}
+
+$('btnTogglePfForm').addEventListener('click', () => {
+  if($('pfForm').classList.contains('open')){
+    $('pfForm').classList.remove('open');
+  } else {
+    openTradeForm({ date: currentIso });
+  }
+});
+$('btnCancelTrade').addEventListener('click', () => $('pfForm').classList.remove('open'));
+$('btnSaveTrade').addEventListener('click', () => {
+  const sym = $('pfSym').value.toUpperCase().trim();
+  const date = $('pfDate').value || currentIso;
+  const entry = parseFloat(($('pfPrice').value || '').replace(',', '.'));
+  const shares = parseFloat(($('pfShares').value || '').replace(',', '.'));
+  let stop = parseFloat(($('pfStop').value || '').replace(',', '.'));
+  let target = parseFloat(($('pfTarget').value || '').replace(',', '.'));
+
+  if(!sym || !entry || entry <= 0 || !shares || shares <= 0){
+    alert('Укажите тикер, цену покупки и количество акций.');
+    return;
+  }
+  const mkt = getStockSnapshotForPortfolio(sym);
+  if((!stop || stop <= 0) && mkt && mkt.atr > 0){
+    stop = Number((entry - 1.5 * mkt.atr).toFixed(2));
+  }
+  if((!target || target <= 0) && mkt && mkt.atr > 0){
+    target = Number((entry + 3.0 * mkt.atr).toFixed(2));
+  }
+
+  const list = loadTrades();
+  list.push({
+    id: 'tr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+    symbol: sym,
+    date,
+    entry: Number(entry.toFixed(2)),
+    shares,
+    stop: stop > 0 ? Number(stop.toFixed(2)) : null,
+    initStop: stop > 0 ? Number(stop.toFixed(2)) : null,
+    target: target > 0 ? Number(target.toFixed(2)) : null,
+    status: 'open',
+  });
+  saveTrades(list);
+  $('pfForm').classList.remove('open');
+  drawPortfolio();
+});
+
+$('btnExportPf').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(loadTrades(), null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `my_trades_${currentIso}.json`;
+  a.click();
+});
+$('btnImportPf').addEventListener('click', () => $('pfFileInput').click());
+$('pfFileInput').addEventListener('change', e => {
+  const file = e.target.files && e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      if(Array.isArray(parsed)){
+        saveTrades(parsed);
+        drawPortfolio();
+        alert(`Загружено сделок: ${parsed.length}`);
+      }
+    } catch(err){
+      alert('Ошибка чтения JSON-файла.');
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+});
+
+/* ==================== ОСТАЛЬНЫЕ ТАБЛИЦЫ И ГРАФИКИ ==================== */
 const cols = [
   ['symbol','symbol',r=>`${r.symbol}${r.name?`<span class="desc">${r.name}</span>`:''}`,'sym'],
   ['sec_rank','ранг<br>TCI',r=>r.sec_rank<99?`<span class="badge">#${r.sec_rank}</span>`:'-'],
@@ -545,7 +957,7 @@ function drawIdeas(){
     $('ideasAnalysis').innerHTML = '';
     return;
   }
-  $('ideas').innerHTML = '<tr><th>тикер</th><th>сектор</th><th>капитал-ция</th><th>SCTR</th><th>фигура</th><th>плюсы и минусы</th><th>почему всё-таки покупать</th><th>цена</th><th>tci.d</th><th>ema5<br>ema20</th><th>ema20<br>ema50</th><th>sma20<br>sma100</th><th>sma50<br>sma200</th><th>RVOL</th><th>ATR</th><th>купить</th><th>стоп</th><th>цель</th><th>акций</th><th>сумма</th></tr>' +
+  $('ideas').innerHTML = '<tr><th>тикер</th><th>сектор</th><th>капитал-ция</th><th>SCTR</th><th>фигура</th><th>плюсы и минусы</th><th>почему всё-таки покупать</th><th>цена</th><th>tci.d</th><th>ema5<br>ema20</th><th>ema20<br>ema50</th><th>sma20<br>sma100</th><th>sma50<br>sma200</th><th>RVOL</th><th>ATR</th><th>купить</th><th>стоп</th><th>цель</th><th>акций</th><th>сумма</th><th>сделка</th></tr>' +
     list.map((r, idx) => {
       const perShareRisk = r.entry - r.stop;
       const shares = perShareRisk > 0 ? Math.floor(riskUsd / perShareRisk) : 0;
@@ -573,10 +985,27 @@ function drawIdeas(){
         <td class="pos"><b>${r.target}</b></td>
         <td><b>${shares} шт.</b></td>
         <td>$${posVal}</td>
+        <td onclick="event.stopPropagation()"><button class="act-btn buy" data-buyidx="${idx}" title="Перенести в Мои сделки">+ Купил</button></td>
       </tr>`;
     }).join('');
+
   $('ideas').querySelectorAll('tr.clickable').forEach(tr => {
     tr.addEventListener('click', () => openIdeaModal(list[Number(tr.dataset.idx)]));
+  });
+  $('ideas').querySelectorAll('button[data-buyidx]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const r = list[Number(btn.dataset.buyidx)];
+      const perShareRisk = r.entry - r.stop;
+      const shares = perShareRisk > 0 ? Math.max(1, Math.floor(riskUsd / perShareRisk)) : 10;
+      openTradeForm({
+        symbol: r.symbol,
+        date: currentIso,
+        price: r.entry,
+        shares,
+        stop: r.stop,
+        target: r.target,
+      });
+    });
   });
 
   const withTci = list.filter(r => r.tci_d === 1).length;
@@ -595,8 +1024,13 @@ let activeIdea = null;
 let activeChartSlice = null;
 
 function buildHistoricalChartSlice(sym, asOfIso){
-  const allCandles = (RAW.charts && RAW.charts[sym]) ? RAW.charts[sym] : [];
-  // Берём только недели, завершившиеся не позже выбранной даты (без заглядывания в будущее)
+  const rawArr = (RAW.charts && RAW.charts[sym]) ? RAW.charts[sym] : [];
+  // Поддержка компактного формата массива [iso, d, o, h, l, c, v, vsma, e20, s50, s200]
+  const allCandles = rawArr.map(row => Array.isArray(row) ? ({
+    iso: row[0], d: row[1], o: row[2], h: row[3], l: row[4], c: row[5],
+    v: row[6], vsma: row[7], e20: row[8], s50: row[9], s200: row[10]
+  }) : row);
+
   const valid = allCandles.filter(c => c.iso <= asOfIso);
   const candles = valid.slice(-95);
   if(!candles.length) return {candles: [], sup1: 0, sup2: 0, res1: 0};
@@ -621,7 +1055,8 @@ function openIdeaModal(item){
   const patHtml = (item.patterns && item.patterns.length)
     ? item.patterns.map(p => `<span class="pat-badge">${p.name}</span>`).join(' ')
     : '';
-  $('mTitle').innerHTML = `${item.symbol} <span class="badge">${item.sector} #${item.sec_rank}</span> ${fmtSctr(item.sctr, item.symbol)} ${patHtml} — Недельный график на ${D.asof} ($${item.price})`;
+  const tagPf = item.isPortfolioTrade ? ' <span class="rec-badge rec-hold">Моя сделка</span>' : '';
+  $('mTitle').innerHTML = `${item.symbol}${tagPf} <span class="badge">${item.sector} #${item.sec_rank}</span> ${fmtSctr(item.sctr, item.symbol)} ${patHtml} — Недельный график на ${D.asof} ($${item.price})`;
   $('mMaSigs').innerHTML = `
     <div class="ma-box"><div class="lbl">ema5<br>ema20</div>${arrow(item.ema5_20)}<div class="vals">${m.ema5} / ${m.ema20}</div></div>
     <div class="ma-box"><div class="lbl">ema20<br>ema50</div>${arrow(item.ema20_50)}<div class="vals">${m.ema20} / ${m.ema50}</div></div>
@@ -633,7 +1068,7 @@ function openIdeaModal(item){
   const cmfCls = cmfVal > 0.05 ? 'pos' : (cmfVal < -0.05 ? 'neg' : '');
   const rvolVal = item.rvol || 1.0;
   $('mLevels').innerHTML = `
-    <div class="lvl-item"><span>Вход (Entry):</span><b>$${item.entry}</b></div>
+    <div class="lvl-item"><span>${item.isPortfolioTrade ? 'Цена покупки:' : 'Вход (Entry):'}</span><b>$${item.entry}</b></div>
     <div class="lvl-item"><span>Стоп (Stop):</span><b class="neg">$${item.stop}</b></div>
     <div class="lvl-item"><span>Цель (Target):</span><b class="pos">$${item.target}</b></div>
     <div class="lvl-item"><span>Поддержка 1 (6 нед.):</span><b>$${ch.sup1}</b></div>
@@ -673,6 +1108,7 @@ function renderWeeklySvg(){
     if(showS200 && c.s200) vals.push(c.s200);
   });
   if(showSup) vals.push(activeIdea.stop, activeIdea.target, ch.sup1, ch.sup2);
+  vals = vals.filter(v => v !== null && v !== undefined && !isNaN(v));
   let minP = Math.min(...vals), maxP = Math.max(...vals);
   const margin = (maxP - minP) * 0.06 || 1;
   minP -= margin; maxP += margin;
@@ -712,9 +1148,10 @@ function renderWeeklySvg(){
   }
 
   if(showSup){
+    const entryLbl = activeIdea.isPortfolioTrade ? `Куплено ${activeIdea.entry}` : `Вход ${activeIdea.entry}`;
     const hLines = [
       {p: activeIdea.target, col: '#16a34a', dash: '4,3', lbl: `Цель ${activeIdea.target}`},
-      {p: activeIdea.entry,  col: '#2563eb', dash: '2,2', lbl: `Вход ${activeIdea.entry}`},
+      {p: activeIdea.entry,  col: '#2563eb', dash: '2,2', lbl: entryLbl},
       {p: activeIdea.stop,   col: '#dc2626', dash: '4,3', lbl: `Стоп ${activeIdea.stop}`},
       {p: ch.sup1,           col: '#0d9488', dash: '5,3', lbl: `Подд.1 ${ch.sup1}`},
       {p: ch.sup2,           col: '#0f766e', dash: '5,3', lbl: `Подд.2 ${ch.sup2}`},
