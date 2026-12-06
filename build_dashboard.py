@@ -413,39 +413,112 @@ def build_weekly_chart_data(df, bars=95):
     }
 
 
-def build_buy_reason(r, s_rank, pats):
-    """Формирует краткое пояснение, почему акция отобрана для покупки."""
-    parts = []
+def build_idea_analysis(r, s_rank, pats):
+    """Формирует плюсы, минусы и итоговое обоснование «почему всё-таки покупать»."""
+    pros = []
     if s_rank <= 3:
-        parts.append(f"сектор-лидер #{s_rank} ({r['sector']})")
+        pros.append(f"топ-сектор #{s_rank} ({r['sector']})")
+    elif s_rank <= 5:
+        pros.append(f"сильный сектор #{s_rank}")
+
     if r["sctr"] >= 80:
-        parts.append(f"высокий SCTR {r['sctr']}")
+        pros.append(f"высокий SCTR {r['sctr']}")
     elif r["sctr"] >= 65:
-        parts.append(f"SCTR {r['sctr']}")
+        pros.append(f"SCTR {r['sctr']}")
 
     pat_codes = {p["code"] for p in pats}
     if "Cup&Handle" in pat_codes:
-        parts.append("база «Чашка с ручкой»")
+        pros.append("база «Чашка»")
     elif "VCP" in pat_codes:
-        parts.append("сжатие VCP перед выходом")
+        pros.append("сжатие VCP")
     elif "DoubleBottom" in pat_codes:
-        parts.append("разворотное «Двойное дно»")
+        pros.append("«Двойное дно»")
     elif "AscTriangle" in pat_codes:
-        parts.append("поджатие к сопротивлению")
+        pros.append("поджатие к уровню")
 
     if r["tci_d"] == 1 and r["tci_w"] == 1:
-        parts.append("двойной импульс TCI+ (Д/Н)")
+        pros.append("TCI+ (Д и Н)")
     elif r["tci_d"] == 1:
-        parts.append("свежий сигнал TCI+")
+        pros.append("импульс tci.d+")
+    elif r["tci_w"] == 1:
+        pros.append("недельный tci.w+")
 
-    if r["rvol"] >= 1.15:
-        parts.append(f"рост объёма {r['rvol']:.2f}x")
-    elif r["cmf"] >= 0.12:
-        parts.append(f"накопление CMF +{r['cmf']:.2f}")
+    if r["ema5_20"] and r["ema20_50"] and r["sma20_100"] and r["sma50_200"]:
+        pros.append("все 4 MA вверх")
 
-    if not parts:
-        parts.append("устойчивый аптренд выше SMA50/200")
-    return ", ".join(parts[:4]).capitalize() + "."
+    if r["rvol"] >= 1.2:
+        pros.append(f"объём RVOL {r['rvol']:.2f}x")
+    elif r["cmf"] >= 0.10:
+        pros.append(f"приток CMF +{r['cmf']:.2f}")
+
+    if not pros:
+        pros.append("аптренд выше SMA50/200")
+
+    # Минусы и риски
+    cons = []
+    if r["tci_d"] == -1:
+        cons.append("tci.d в минусе")
+    elif r["tci_d"] == 0:
+        cons.append("нет сигнала tci.d")
+
+    if r["rvol"] < 0.75:
+        cons.append(f"очень слабый RVOL {r['rvol']:.2f}x")
+    elif r["rvol"] < 1.0:
+        cons.append(f"слабый RVOL {r['rvol']:.2f}x")
+
+    if r["sctr"] < 60:
+        cons.append(f"низкий SCTR {r['sctr']}")
+    elif r["sctr"] < 75:
+        cons.append(f"средний SCTR {r['sctr']}")
+
+    if r["cmf"] < -0.02:
+        cons.append(f"отток CMF {r['cmf']:.2f}")
+
+    if not r["ema5_20"]:
+        cons.append("ema5 < ema20")
+    if not r["ema20_50"]:
+        cons.append("ema20 < ema50")
+    if not r["sma20_100"]:
+        cons.append("sma20 < sma100")
+
+    if not pats:
+        cons.append("без чёткой фигуры")
+
+    atr_pct = (r["atr"] / r["price"] * 100) if r["price"] > 0 else 0
+    if atr_pct >= 3.5:
+        cons.append(f"высокий ATR {atr_pct:.1f}%")
+
+    if not cons:
+        cons.append("явных технических минусов нет")
+
+    # Итог: почему всё-таки покупать
+    if pats and r["rvol"] < 1.0:
+        verdict = (
+            "Цена ещё сжата в фигуре до пробоя — низкий объём в консолидации нормален. "
+            "Отложенный ордер Entry сработает только при реальном выходе вверх по тренду сильного сектора."
+        )
+    elif r["tci_d"] <= 0 and r["ema5_20"]:
+        verdict = (
+            "Краткосрочные средние уже развернулись вверх в растущей отрасли; "
+            "вход по пробою Entry отсечёт фальстарт, если импульс tci.d не подключится."
+        )
+    elif r["sctr"] < 70:
+        verdict = (
+            "Акция только начинает догонять свой сильный сектор после коррекции — "
+            "сохраняет аптренд выше SMA50/200 и даёт запас хода при R/R 2:1."
+        )
+    elif r["rvol"] >= 1.2 and r["tci_d"] == 1:
+        verdict = (
+            "Сильное совпадение факторов: тренд сектора, импульс tci.d+ и приток объёма "
+            "подтверждают выход вверх с контролируемым риском 1.5×ATR."
+        )
+    else:
+        verdict = (
+            "Устойчивый недельный аптренд и лидерство сектора перевешивают локальные минусы; "
+            "ордер на пробой Entry и стоп 1.5×ATR защищают от ложного движения."
+        )
+
+    return pros[:3], cons[:3], verdict
 
 
 # ---------------- ШИРИНА РЫНКА ----------------
@@ -489,7 +562,7 @@ def rank_table(rows, key):
 
 
 def pick_ideas(sp500_rows, raw_data, rank_tci, demo=False, limit=15):
-    """Отбирает акции в аптренде с бычьим сигналом, определяет капитализацию, SCTR, фигуры ТА и обоснование."""
+    """Отбирает акции в аптренде с бычьим сигналом, определяет капитализацию, SCTR, плюсы, минусы и вердикт."""
     sec_pos = {r["symbol"]: r["pos"] for r in rank_tci}
     candidates = []
     for r in sp500_rows:
@@ -506,6 +579,7 @@ def pick_ideas(sp500_rows, raw_data, rank_tci, demo=False, limit=15):
     for s_rank, _, _, _, r, pats in candidates[:limit]:
         chart = build_weekly_chart_data(raw_data[r["symbol"]], bars=95)
         mcap = get_market_cap(r["symbol"], demo=demo)
+        pros, cons, verdict = build_idea_analysis(r, s_rank, pats)
         ideas.append({
             "symbol": r["symbol"],
             "sector": r["sector"] or "-",
@@ -513,7 +587,9 @@ def pick_ideas(sp500_rows, raw_data, rank_tci, demo=False, limit=15):
             "market_cap": mcap,
             "sctr": r["sctr"],
             "patterns": pats,
-            "why": build_buy_reason(r, s_rank, pats),
+            "pros": pros,
+            "cons": cons,
+            "why": verdict,
             "price": r["price"],
             "chg_d": r["chg_d"],
             "rvol": r["rvol"],
