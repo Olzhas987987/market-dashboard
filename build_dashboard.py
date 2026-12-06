@@ -1,3 +1,4 @@
+Python
 """
 Market Dashboard: сигналы EMA/SMA, TCI (Triple Cross Indicator), тренд, статус рынка.
 
@@ -14,29 +15,52 @@ import pandas as pd
 # ---------------- НАСТРОЙКИ ----------------
 WATCHLIST = ["SPY", "QQQ", "IWM", "DIA", "UUP", "TLT", "GLD", "USO",
              "XLB", "XLC", "XLE", "XLF", "XLI", "XLK", "XLP", "XLRE", "XLU", "XLV", "XLY"]
-# Универсум для «ширины рынка». Для точности подставьте список S&P 500.
-BREADTH_UNIVERSE = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "BRK-B", "JPM", "V",
-                    "UNH", "XOM", "CVX", "JNJ", "PG", "MA", "HD", "COST", "ABBV", "MRK",
-                    "PEP", "KO", "AVGO", "LLY", "WMT", "BAC", "ORCL", "CSCO", "ADBE", "CRM",
-                    "NFLX", "AMD", "INTC", "DIS", "MCD", "NKE", "T", "VZ", "PFE", "BA"]
+
+SP500_CSV_URL = "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv"
+
+# Резервный список на случай временной недоступности CSV со списком S&P 500
+FALLBACK_UNIVERSE = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "BRK-B", "JPM", "V",
+                     "UNH", "XOM", "CVX", "JNJ", "PG", "MA", "HD", "COST", "ABBV", "MRK",
+                     "PEP", "KO", "AVGO", "LLY", "WMT", "BAC", "ORCL", "CSCO", "ADBE", "CRM",
+                     "NFLX", "AMD", "INTC", "DIS", "MCD", "NKE", "T", "VZ", "PFE", "BA"]
+
 HISTORY = "3y"     # нужно >= ~1.5 года для недельного TCI (PPO 80 недель)
 OUT_FILE = "index.html"
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "template.html")
 
 
+def get_sp500():
+    """Загружает актуальный список тикеров S&P 500."""
+    try:
+        df = pd.read_csv(SP500_CSV_URL)
+        tickers = [str(s).strip().replace(".", "-") for s in df["Symbol"].dropna().tolist()]
+        return list(dict.fromkeys(tickers)) if len(tickers) > 400 else FALLBACK_UNIVERSE
+    except Exception as e:
+        print(f"Предупреждение: не удалось загрузить список S&P 500 ({e}), используется резервный список.")
+        return FALLBACK_UNIVERSE
+
+
 # ---------------- ДАННЫЕ ----------------
-def load_yahoo(tickers):
+def load_yahoo(tickers, chunk_size=150):
     import yfinance as yf
-    raw = yf.download(tickers, period=HISTORY, interval="1d", group_by="ticker",
-                      auto_adjust=True, progress=False, threads=True)
     data = {}
-    for t in tickers:
-        try:
-            df = raw[t].dropna()
+    for i in range(0, len(tickers), chunk_size):
+        chunk = tickers[i:i + chunk_size]
+        raw = yf.download(chunk, period=HISTORY, interval="1d", group_by="ticker",
+                          auto_adjust=True, progress=False, threads=True)
+        if len(chunk) == 1:
+            t = chunk[0]
+            df = raw.dropna()
             if len(df) > 260:
                 data[t] = df[["Open", "High", "Low", "Close", "Volume"]]
-        except KeyError:
-            pass
+            continue
+        for t in chunk:
+            try:
+                df = raw[t].dropna()
+                if len(df) > 260:
+                    data[t] = df[["Open", "High", "Low", "Close", "Volume"]]
+            except KeyError:
+                pass
     return data
 
 
@@ -186,11 +210,13 @@ def rank_table(rows, key):
 
 def main():
     demo = "--demo" in sys.argv
-    all_t = list(dict.fromkeys(WATCHLIST + BREADTH_UNIVERSE))
+    sp500_tickers = get_sp500()
+    all_t = list(dict.fromkeys(WATCHLIST + sp500_tickers))
     data = load_demo(all_t) if demo else load_yahoo(all_t)
     rows = {t: analyse(t, df) for t, df in data.items()}
     watch = [rows[t] for t in WATCHLIST if t in rows]
-    b, score, tci_pos, pos_avg, tci_counts = breadth(list(rows.values()))
+    sp500_rows = [rows[t] for t in sp500_tickers if t in rows]
+    b, score, tci_pos, pos_avg, tci_counts = breadth(sp500_rows)
     sectors = [rows[t] for t in WATCHLIST if t.startswith("XL") and t in rows]
     rank_tci, rank_52 = rank_table(sectors, "tci_hist"), rank_table(sectors, "pos52_hist")
     for r in rows.values():
@@ -204,7 +230,7 @@ def main():
         html = f.read().replace("/*__DATA__*/null", payload)
     with open(OUT_FILE, "w", encoding="utf-8") as f:
         f.write(html)
-    print(f"Готово: {OUT_FILE} | статус: {score:+d} | TCI+/0/-: {tci_counts} | тикеров: {len(rows)}")
+    print(f"Готово: {OUT_FILE} | статус: {score:+d} | TCI+/0/-: {tci_counts} | S&P 500 акций: {len(sp500_rows)}")
 
 
 if __name__ == "__main__":
