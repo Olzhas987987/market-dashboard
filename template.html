@@ -6,7 +6,7 @@
 <title>Market Dashboard</title>
 <style>
   body{font-family:Segoe UI,Arial,sans-serif;margin:0;background:#f6f7f9;color:#222}
-  .wrap{max-width:1420px;margin:0 auto;padding:20px}
+  .wrap{max-width:1480px;margin:0 auto;padding:20px}
   h2{font-weight:500;margin:28px 0 12px}
   .card{background:#fff;border:1px solid #e3e5e8;border-radius:6px;padding:16px;overflow-x:auto}
   table{border-collapse:collapse;width:100%;font-size:13px}
@@ -54,9 +54,12 @@
   .sctr-hi{background:#dcfce7;color:#15803d;border:1px solid #86efac}
   .sctr-mid{background:#fef9c3;color:#a16207;border:1px solid #fde047}
   .sctr-lo{background:#f3f4f6;color:#4b5563;border:1px solid #d1d5db}
-  td.pat-col{max-width:95px;white-space:normal;line-height:1.2}
+  td.pat-col{max-width:86px;white-space:normal;line-height:1.2}
   .pat-badge{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;padding:1px 5px;border-radius:3px;font-weight:600;font-size:10px;display:inline-block;margin:1px}
-  td.why-col{text-align:left;font-size:11.5px;color:#374151;min-width:170px;max-width:235px;line-height:1.35}
+  td.pm-col{text-align:left;font-size:11px;min-width:170px;max-width:215px;line-height:1.35}
+  .pm-plus{color:#15803d;margin-bottom:3px}
+  .pm-minus{color:#b91c1c}
+  td.why-col{text-align:left;font-size:11.5px;color:#374151;min-width:185px;max-width:255px;line-height:1.35}
   #ideas{font-size:12.5px}
   #ideas td,#ideas th{padding:5px 4px}
   tr.clickable{cursor:pointer}
@@ -107,6 +110,7 @@
       <span id="regime_hint" style="color:#666"></span>
     </div>
     <table id="ideas"></table>
+    <div class="summary-box" id="ideasAnalysis"></div>
   </div>
   <p class="note">TCI (Triple Cross Indicator): ↑ TCI+ — гистограмма MACD &gt; 0, RSI(13) &gt; RSI(65), PPO(12,26) &gt; PPO(55,80);
   ↓ TCI− — все три наоборот; • — нет сигнала. Капитализация: Large Cap (&gt; $10 млрд), Mid Cap ($2–10 млрд), Small Cap ($300 млн – $2 млрд), Micro Cap ($50–300 млн).
@@ -425,6 +429,16 @@ function fmtSctr(val, sym){
   return `<a class="sctr-badge ${cls}" href="https://stockcharts.com/freecharts/sctr.html" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="StockCharts Technical Rank (${sym})">${v}</a>`;
 }
 
+function fmtProsCons(r){
+  const prosHtml = (r.pros && r.pros.length)
+    ? `<div class="pm-plus"><b>+</b> ${r.pros.join('; ')}</div>`
+    : '';
+  const consHtml = (r.cons && r.cons.length)
+    ? `<div class="pm-minus"><b>−</b> ${r.cons.join('; ')}</div>`
+    : '';
+  return prosHtml + consHtml;
+}
+
 function drawIdeas(){
   const cap = parseFloat($('cap').value) || 0;
   const riskPct = parseFloat($('risk').value) || 0;
@@ -435,9 +449,10 @@ function drawIdeas(){
   const list = D.ideas || [];
   if(!list.length){
     $('ideas').innerHTML = '<tr><td>Подходящих сигналов по заданным фильтрам сейчас нет.</td></tr>';
+    $('ideasAnalysis').innerHTML = '';
     return;
   }
-  $('ideas').innerHTML = '<tr><th>тикер</th><th>сектор</th><th>капитал-ция</th><th>SCTR</th><th>фигура</th><th>почему покупать</th><th>цена</th><th>tci.d</th><th>ema5<br>ema20</th><th>ema20<br>ema50</th><th>sma20<br>sma100</th><th>sma50<br>sma200</th><th>RVOL</th><th>ATR</th><th>купить</th><th>стоп</th><th>цель</th><th>акций</th><th>сумма</th></tr>' +
+  $('ideas').innerHTML = '<tr><th>тикер</th><th>сектор</th><th>капитал-ция</th><th>SCTR</th><th>фигура</th><th>плюсы и минусы</th><th>почему всё-таки покупать</th><th>цена</th><th>tci.d</th><th>ema5<br>ema20</th><th>ema20<br>ema50</th><th>sma20<br>sma100</th><th>sma50<br>sma200</th><th>RVOL</th><th>ATR</th><th>купить</th><th>стоп</th><th>цель</th><th>акций</th><th>сумма</th></tr>' +
     list.map((r, idx) => {
       const perShareRisk = r.entry - r.stop;
       const shares = perShareRisk > 0 ? Math.floor(riskUsd / perShareRisk) : 0;
@@ -450,6 +465,7 @@ function drawIdeas(){
         <td>${fmtMarketCap(r.market_cap)}</td>
         <td>${fmtSctr(r.sctr, r.symbol)}</td>
         <td class="pat-col">${fmtPatterns(r.patterns)}</td>
+        <td class="pm-col">${fmtProsCons(r)}</td>
         <td class="why-col">${r.why || '-'}</td>
         <td><span class="small ${r.chg_d>=0?'pos':'neg'}">${r.chg_d>=0?'+':''}${r.chg_d}%</span>${r.price}</td>
         <td>${tciIcon(r.tci_d)}</td>
@@ -469,6 +485,17 @@ function drawIdeas(){
   $('ideas').querySelectorAll('tr.clickable').forEach(tr => {
     tr.addEventListener('click', () => openIdeaModal(list[Number(tr.dataset.idx)]));
   });
+
+  const withTci = list.filter(r => r.tci_d === 1).length;
+  const highVol = list.filter(r => (r.rvol || 0) >= 1.15).length;
+  const highSctr = list.filter(r => (r.sctr || 0) >= 80).length;
+  $('ideasAnalysis').innerHTML = `
+    <div class="summary-title">Как работать со списком идей и учитывать минусы:</div>
+    <ul class="ins-list">
+      <li><b>Качество отбора:</b> все <b>${list.length}</b> бумаг находятся в подтверждённом недельном аптренде выше <code>SMA 50</code> и <code>SMA 200</code> в лидирующих секторах; из них <b>${withTci}</b> имеют активный импульс <code>tci.d+</code>, <b>${highSctr}</b> — высокий рейтинг <code>SCTR ≥ 80</code>, а <b>${highVol}</b> — повышенный объём <code>RVOL ≥ 1.15x</code>.</li>
+      <li><b>Почему не стоит покупать «с рынка» при наличии минусов:</b> если у тикера в минусах указаны <code>нет сигнала tci.d</code> или <code>слабый RVOL</code>, значит акция ещё находится внутри фигуры сжатия и не получила притока крупного капитала. Отложенная заявка <b>купить (Entry)</b> страхует вас: она сработает только в момент, когда покупатели действительно пробьют уровень вверх.</li>
+    </ul>
+  `;
 }
 
 let activeIdea = null;
