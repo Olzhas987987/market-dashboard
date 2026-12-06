@@ -9,6 +9,21 @@
   .wrap{max-width:1480px;margin:0 auto;padding:20px}
   h2{font-weight:500;margin:28px 0 12px}
   .card{background:#fff;border:1px solid #e3e5e8;border-radius:6px;padding:16px;overflow-x:auto}
+
+  /* Панель машины времени */
+  .timebar{background:#fff;border:1px solid #e3e5e8;border-radius:6px;padding:12px 16px;margin-bottom:16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+  .timebar.hist-mode{background:#fffbeb;border-color:#f59e0b}
+  .tb-left,.tb-right{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .tb-title{font-weight:600;font-size:13px;color:#111}
+  .tb-date{padding:5px 8px;border:1px solid #cbd5e1;border-radius:4px;font-size:13px;font-family:inherit;background:#fff}
+  .tb-btn{padding:5px 9px;border:1px solid #cbd5e1;border-radius:4px;background:#f8fafc;color:#1e293b;font-size:12px;cursor:pointer;font-weight:500}
+  .tb-btn:hover{background:#e2e8f0}
+  .tb-btn:disabled{opacity:.45;cursor:not-allowed}
+  .tb-btn.primary{background:#1a73e8;color:#fff;border-color:#1a73e8}
+  .tb-btn.primary:hover{background:#1557b0}
+  .tb-hint{font-size:12px;color:#b45309;font-weight:500}
+  .tb-live{font-size:12px;color:#15803d;font-weight:600}
+
   table{border-collapse:collapse;width:100%;font-size:13px}
   th{font-weight:600;font-size:11px;color:#555;cursor:pointer;user-select:none;padding:6px 5px;border-bottom:2px solid #ddd;white-space:nowrap}
   th:hover{color:#000} td{padding:6px 5px;border-bottom:1px solid #eee;text-align:center}
@@ -88,6 +103,22 @@
 </head>
 <body>
 <div class="wrap">
+  <div class="timebar" id="timebar">
+    <div class="tb-left">
+      <span class="tb-title">📅 Дата среза рынка:</span>
+      <button class="tb-btn" id="btnPrev" title="Предыдущий торговый день">◀ День</button>
+      <input type="date" class="tb-date" id="datePicker">
+      <button class="tb-btn" id="btnNext" title="Следующий торговый день">День ▶</button>
+      <button class="tb-btn" id="btnW1">−1 нед.</button>
+      <button class="tb-btn" id="btnM1">−1 мес.</button>
+      <button class="tb-btn" id="btnM3">−3 мес.</button>
+      <button class="tb-btn primary" id="btnLatest">Актуальная</button>
+    </div>
+    <div class="tb-right">
+      <span id="dateStatus"></span>
+    </div>
+  </div>
+
   <div class="card">
     <table id="watch"></table>
     <div class="summary-box" id="watchAnalysis"></div>
@@ -102,7 +133,7 @@
     <div class="rk-col"><h2>52-High/Low Range</h2><div class="card"><table id="r52"></table></div></div>
     <div class="rk-insight"><h2>Ротация капитала (разбор)</h2><div class="card" id="rkAnalysis"></div></div>
   </div>
-  <h2>Идеи на покупку (S&amp;P 500 — тренд + импульс + фигуры ТА, нажмите на строку для графика)</h2>
+  <h2>Идеи на покупку на <span id="ideasDate"></span> (S&amp;P 500 — тренд + импульс + фигуры ТА, нажмите на строку для графика)</h2>
   <div class="card">
     <div class="calc">
       <label>Депозит ($): <input type="number" id="cap" value="10000" min="100" step="500"></label>
@@ -140,7 +171,12 @@
 </div>
 
 <script>
-const D = /*__DATA__*/null;
+const RAW = /*__DATA__*/null;
+const DATES = RAW.dates || [];
+const LATEST_ISO = RAW.latest;
+let currentIso = LATEST_ISO;
+let D = RAW.snapshots[currentIso];
+
 const $ = id => document.getElementById(id);
 const fmtVol = v => v>=1e9?(v/1e9).toFixed(2)+'B':v>=1e6?(v/1e6).toFixed(2)+'M':(v/1e3).toFixed(2)+'K';
 const arrow = up => `<span class="ar ${up?'up':'dn'}">${up?'↑':'↓'}</span>`;
@@ -148,6 +184,63 @@ const tciIcon = v => v>0?'<span class="ar up" title="TCI+">↑</span>':v<0?'<spa
 const icon = t => ({sun:'☀️',cloud:'☁️',rain:'🌧️'})[t];
 const pct = v => `<span class="${v>=0?'pos':'neg'}">${v>=0?'+':''}${v.toFixed(2)}%</span>`;
 const fmtPctPlain = v => `${v>=0?'+':''}${v.toFixed(2)}%`;
+const fmtIsoRu = iso => { const [y,m,d] = iso.split('-'); return `${d}.${m}.${y.slice(2)}`; };
+
+function resolveNearestTradingDate(targetIso){
+  if(!DATES.length) return LATEST_ISO;
+  if(targetIso <= DATES[0]) return DATES[0];
+  if(targetIso >= LATEST_ISO) return LATEST_ISO;
+  let lo = 0, hi = DATES.length - 1, ans = DATES[0];
+  while(lo <= hi){
+    const mid = (lo + hi) >> 1;
+    if(DATES[mid] <= targetIso){
+      ans = DATES[mid];
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return ans;
+}
+
+function setDashboardDate(targetIso){
+  const resolved = resolveNearestTradingDate(targetIso);
+  currentIso = resolved;
+  D = RAW.snapshots[currentIso];
+  $('datePicker').value = resolved;
+
+  const idx = DATES.indexOf(resolved);
+  $('btnPrev').disabled = idx <= 0;
+  $('btnNext').disabled = idx >= DATES.length - 1;
+  $('btnLatest').disabled = resolved === LATEST_ISO;
+
+  const isHist = resolved !== LATEST_ISO;
+  $('timebar').classList.toggle('hist-mode', isHist);
+  const snapNote = (targetIso && targetIso !== resolved)
+    ? ` (выбрано ${fmtIsoRu(targetIso)} — выходной, открыт торговый день ${D.asof})`
+    : '';
+  if(isHist){
+    $('dateStatus').innerHTML = `<span class="tb-hint">🕰️ Исторический срез на ${D.asof}${snapNote}</span>`;
+  } else {
+    $('dateStatus').innerHTML = `<span class="tb-live">● Актуальные данные (${D.asof})${snapNote}</span>`;
+  }
+
+  $('asof').textContent = D.asof;
+  $('ideasDate').textContent = D.asof;
+  $('status').textContent = D.status;
+  $('status').className = D.score > 0 ? 'bull' : D.score < 0 ? 'bear' : 'neu';
+  $('score').textContent = `(${D.score > 0 ? '+' : ''}${D.score.toFixed(1)})`;
+
+  drawWatch();
+  drawWatchAnalysis();
+  drawBreadth();
+  drawBreadthAnalysis();
+  rank('rtci', D.rank_tci);
+  rank('r52', D.rank_52);
+  drawRotationAnalysis();
+  drawIdeas();
+}
+
 const cols = [
   ['symbol','symbol',r=>`${r.symbol}${r.name?`<span class="desc">${r.name}</span>`:''}`,'sym'],
   ['sec_rank','ранг<br>TCI',r=>r.sec_rank<99?`<span class="badge">#${r.sec_rank}</span>`:'-'],
@@ -252,7 +345,7 @@ function drawWatchAnalysis(){
   }
 
   $('watchAnalysis').innerHTML = `
-    <div class="summary-title">Выводы по таблице индексов и макро-активов:</div>
+    <div class="summary-title">Выводы по таблице индексов и макро-активов на ${D.asof}:</div>
     <ul class="ins-list">
       <li>${idxLine}</li>
       <li><b>Макро-фундамент (доллар, ставки, золото и нефть):</b>
@@ -290,7 +383,7 @@ function drawBreadthAnalysis(){
   const spy = (D.watch || []).find(r => r.symbol === 'SPY');
   let regimeLine = '';
   if(D.score >= 6){
-    regimeLine = `<b>Широкое участие покупателей (${D.score > 0 ? '+' : ''}${D.score.toFixed(1)} из +10):</b> в зелёной зоне находятся ${b['Status'][0]} из 10 индикаторов. В последнюю сессию выросли <b>${advDec[0]}</b> акций S&amp;P 500 против <b>${advDec[1]}</b> упавших, а новых годовых максимумов в ${(hiLo[0] / Math.max(1, hiLo[1])).toFixed(0)} раз больше, чем минимумов (<b>${hiLo[0]}</b> против <b>${hiLo[1]}</b>).`;
+    regimeLine = `<b>Широкое участие покупателей (${D.score > 0 ? '+' : ''}${D.score.toFixed(1)} из +10):</b> в зелёной зоне находятся ${b['Status'][0]} из 10 индикаторов. В эту сессию выросли <b>${advDec[0]}</b> акций S&amp;P 500 против <b>${advDec[1]}</b> упавших, а новых годовых максимумов в ${(hiLo[0] / Math.max(1, hiLo[1])).toFixed(0)} раз больше, чем минимумов (<b>${hiLo[0]}</b> против <b>${hiLo[1]}</b>).`;
   } else if(D.score > 0){
     regimeLine = `<b>Умеренно бычий рынок (${D.score > 0 ? '+' : ''}${D.score.toFixed(1)}):</b> положительный перевес сохраняют ${b['Status'][0]} из 10 индикаторов (растущих акций <b>${advDec[0]}</b> против <b>${advDec[1]}</b>), но рынок движется избирательно.`;
   } else {
@@ -448,7 +541,7 @@ function drawIdeas(){
     : `Внимание: рынок ${D.status} (${D.score}), рекомендуется снизить риск вдвое ($${(riskUsd/2).toFixed(0)})`;
   const list = D.ideas || [];
   if(!list.length){
-    $('ideas').innerHTML = '<tr><td>Подходящих сигналов по заданным фильтрам сейчас нет.</td></tr>';
+    $('ideas').innerHTML = '<tr><td>Подходящих сигналов по заданным фильтрам на эту дату нет.</td></tr>';
     $('ideasAnalysis').innerHTML = '';
     return;
   }
@@ -459,7 +552,7 @@ function drawIdeas(){
       const posVal = (shares * r.entry).toFixed(0);
       const rvolVal = r.rvol || 1.0;
       const rvolCls = rvolVal >= 1.2 ? 'pos' : (rvolVal < 0.75 ? 'neg' : 'neu');
-      return `<tr class="clickable" data-idx="${idx}" title="Нажмите, чтобы открыть недельный график, объёмы и уровни">
+      return `<tr class="clickable" data-idx="${idx}" title="Нажмите, чтобы открыть недельный график на ${D.asof}">
         <td class="sym">${r.symbol} 📈</td>
         <td><span class="badge">${r.sector}</span> #${r.sec_rank}</td>
         <td>${fmtMarketCap(r.market_cap)}</td>
@@ -490,7 +583,7 @@ function drawIdeas(){
   const highVol = list.filter(r => (r.rvol || 0) >= 1.15).length;
   const highSctr = list.filter(r => (r.sctr || 0) >= 80).length;
   $('ideasAnalysis').innerHTML = `
-    <div class="summary-title">Как работать со списком идей и учитывать минусы:</div>
+    <div class="summary-title">Как работать со списком идей на ${D.asof} и учитывать минусы:</div>
     <ul class="ins-list">
       <li><b>Качество отбора:</b> все <b>${list.length}</b> бумаг находятся в подтверждённом недельном аптренде выше <code>SMA 50</code> и <code>SMA 200</code> в лидирующих секторах; из них <b>${withTci}</b> имеют активный импульс <code>tci.d+</code>, <b>${highSctr}</b> — высокий рейтинг <code>SCTR ≥ 80</code>, а <b>${highVol}</b> — повышенный объём <code>RVOL ≥ 1.15x</code>.</li>
       <li><b>Почему не стоит покупать «с рынка» при наличии минусов:</b> если у тикера в минусах указаны <code>нет сигнала tci.d</code> или <code>слабый RVOL</code>, значит акция ещё находится внутри фигуры сжатия и не получила притока крупного капитала. Отложенная заявка <b>купить (Entry)</b> страхует вас: она сработает только в момент, когда покупатели действительно пробьют уровень вверх.</li>
@@ -499,21 +592,43 @@ function drawIdeas(){
 }
 
 let activeIdea = null;
+let activeChartSlice = null;
+
+function buildHistoricalChartSlice(sym, asOfIso){
+  const allCandles = (RAW.charts && RAW.charts[sym]) ? RAW.charts[sym] : [];
+  // Берём только недели, завершившиеся не позже выбранной даты (без заглядывания в будущее)
+  const valid = allCandles.filter(c => c.iso <= asOfIso);
+  const candles = valid.slice(-95);
+  if(!candles.length) return {candles: [], sup1: 0, sup2: 0, res1: 0};
+  const last6 = candles.slice(-6);
+  const last16 = candles.slice(-16);
+  const sup1 = Math.min(...last6.map(c => c.l));
+  const sup2 = Math.min(...last16.map(c => c.l));
+  const res1 = Math.max(...last16.map(c => c.h));
+  return {
+    candles,
+    sup1: Number(sup1.toFixed(2)),
+    sup2: Number(sup2.toFixed(2)),
+    res1: Number(res1.toFixed(2)),
+  };
+}
+
 function openIdeaModal(item){
   if(!item) return;
   activeIdea = item;
+  activeChartSlice = buildHistoricalChartSlice(item.symbol, currentIso);
   const m = item.ma_vals || {};
   const patHtml = (item.patterns && item.patterns.length)
     ? item.patterns.map(p => `<span class="pat-badge">${p.name}</span>`).join(' ')
     : '';
-  $('mTitle').innerHTML = `${item.symbol} <span class="badge">${item.sector} #${item.sec_rank}</span> ${fmtSctr(item.sctr, item.symbol)} ${patHtml} — Недельный график ($${item.price})`;
+  $('mTitle').innerHTML = `${item.symbol} <span class="badge">${item.sector} #${item.sec_rank}</span> ${fmtSctr(item.sctr, item.symbol)} ${patHtml} — Недельный график на ${D.asof} ($${item.price})`;
   $('mMaSigs').innerHTML = `
     <div class="ma-box"><div class="lbl">ema5<br>ema20</div>${arrow(item.ema5_20)}<div class="vals">${m.ema5} / ${m.ema20}</div></div>
     <div class="ma-box"><div class="lbl">ema20<br>ema50</div>${arrow(item.ema20_50)}<div class="vals">${m.ema20} / ${m.ema50}</div></div>
     <div class="ma-box"><div class="lbl">sma20<br>sma100</div>${arrow(item.sma20_100)}<div class="vals">${m.sma20} / ${m.sma100}</div></div>
     <div class="ma-box"><div class="lbl">sma50<br>sma200</div>${arrow(item.sma50_200)}<div class="vals">${m.sma50} / ${m.sma200}</div></div>
   `;
-  const ch = item.chart || {};
+  const ch = activeChartSlice || {};
   const cmfVal = item.cmf !== undefined ? item.cmf : 0;
   const cmfCls = cmfVal > 0.05 ? 'pos' : (cmfVal < -0.05 ? 'neg' : '');
   const rvolVal = item.rvol || 1.0;
@@ -534,8 +649,8 @@ function openIdeaModal(item){
 }
 
 function renderWeeklySvg(){
-  if(!activeIdea || !activeIdea.chart || !activeIdea.chart.candles) return;
-  const ch = activeIdea.chart;
+  if(!activeIdea || !activeChartSlice || !activeChartSlice.candles || !activeChartSlice.candles.length) return;
+  const ch = activeChartSlice;
   const candles = ch.candles;
   const showE20 = $('chkE20').checked;
   const showS50 = $('chkS50').checked;
@@ -646,17 +761,43 @@ function renderWeeklySvg(){
   $('mChart').innerHTML = svg;
 }
 
+// Инициализация элементов управления датой
+if(DATES.length){
+  $('datePicker').min = DATES[0];
+  $('datePicker').max = LATEST_ISO;
+}
+$('datePicker').addEventListener('change', e => {
+  if(e.target.value) setDashboardDate(e.target.value);
+});
+$('btnPrev').addEventListener('click', () => {
+  const idx = DATES.indexOf(currentIso);
+  if(idx > 0) setDashboardDate(DATES[idx - 1]);
+});
+$('btnNext').addEventListener('click', () => {
+  const idx = DATES.indexOf(currentIso);
+  if(idx >= 0 && idx < DATES.length - 1) setDashboardDate(DATES[idx + 1]);
+});
+$('btnW1').addEventListener('click', () => {
+  const idx = DATES.indexOf(currentIso);
+  setDashboardDate(DATES[Math.max(0, idx - 5)]);
+});
+$('btnM1').addEventListener('click', () => {
+  const idx = DATES.indexOf(currentIso);
+  setDashboardDate(DATES[Math.max(0, idx - 21)]);
+});
+$('btnM3').addEventListener('click', () => {
+  const idx = DATES.indexOf(currentIso);
+  setDashboardDate(DATES[Math.max(0, idx - 63)]);
+});
+$('btnLatest').addEventListener('click', () => setDashboardDate(LATEST_ISO));
+
 $('mClose').addEventListener('click', () => $('modalBg').classList.remove('open'));
 $('modalBg').addEventListener('click', e => { if(e.target === $('modalBg')) $('modalBg').classList.remove('open'); });
 ['chkE20','chkS50','chkS200','chkSup','chkVol'].forEach(id => $(id).addEventListener('change', renderWeeklySvg));
-
-$('asof').textContent=D.asof;
-$('status').textContent=D.status;
-$('status').className=D.score>0?'bull':D.score<0?'bear':'neu';
-$('score').textContent=`(${D.score>0?'+':''}${D.score.toFixed(1)})`;
 $('cap').addEventListener('input', drawIdeas);
 $('risk').addEventListener('input', drawIdeas);
-drawWatch(); drawWatchAnalysis(); drawBreadth(); drawBreadthAnalysis(); rank('rtci',D.rank_tci); rank('r52',D.rank_52); drawRotationAnalysis(); drawIdeas();
+
+setDashboardDate(LATEST_ISO);
 </script>
 </body>
 </html>
