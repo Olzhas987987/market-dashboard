@@ -1,5 +1,5 @@
 """
-Market Dashboard: сигналы EMA/SMA, TCI (Triple Cross Indicator), тренд, статус рынка, торговые уровни и фигуры ТА.
+Market Dashboard: сигналы EMA/SMA, TCI (Triple Cross Indicator), тренд, объёмы, статус рынка и фигуры ТА.
 
 Запуск:
     pip install yfinance pandas numpy
@@ -149,6 +149,15 @@ def atr(df, n=14):
     return tr.ewm(alpha=1 / n, adjust=False).mean()
 
 
+def cmf(df, n=20):
+    """Chaikin Money Flow (денежный поток Чайкина) за n дней."""
+    hl = (df["High"] - df["Low"]).replace(0, np.nan)
+    mf_mult = ((df["Close"] - df["Low"]) - (df["High"] - df["Close"])) / hl
+    mf_vol = mf_mult.fillna(0) * df["Volume"]
+    vol_sum = df["Volume"].rolling(n).sum().replace(0, np.nan)
+    return mf_vol.rolling(n).sum() / vol_sum
+
+
 def tci(df):
     c = df["Close"]
     _, _, hist = macd(c)
@@ -168,12 +177,6 @@ def weekly(df):
 
 # ---------------- РАСПОЗНАВАНИЕ ФИГУР ТА ----------------
 def detect_patterns(df):
-    """Ищет классические бычьи графические формации:
-       - Cup & Handle (Чашка с ручкой)
-       - VCP (Сжатие волатильности перед выходом)
-       - Double Bottom (Двойное дно / W)
-       - Asc. Triangle (Поджатие минимумов к горизонтальному сопротивлению)
-    """
     patterns = []
     if len(df) < 140:
         return patterns
@@ -184,7 +187,7 @@ def detect_patterns(df):
     vol = df["Volume"].to_numpy()
     cur = close[-1]
 
-    # 1. VCP (Volatility Contraction Pattern): сужение диапазонов и падение объёма на консолидации
+    # 1. VCP (Volatility Contraction Pattern)
     w1_rng = (high[-30:-15].max() - low[-30:-15].min()) / cur
     w2_rng = (high[-15:-5].max() - low[-15:-5].min()) / cur
     w3_rng = (high[-5:].max() - low[-5:].min()) / cur
@@ -193,9 +196,9 @@ def detect_patterns(df):
     if (w1_rng > w2_rng * 1.15) and (w2_rng > w3_rng * 1.1) and (w3_rng < 0.065) and near_high and vol_dry:
         patterns.append({"code": "VCP", "name": "Сжатие волатильности (VCP)"})
 
-    # 2. Cup & Handle (Чашка с ручкой): база 35-130 дней, глубина 12-35%, ручка в верхней трети
+    # 2. Cup & Handle (Чашка с ручкой)
     win = df.iloc[-130:]
-    h_arr, l_arr, c_arr, v_arr = win["High"].to_numpy(), win["Low"].to_numpy(), win["Close"].to_numpy(), win["Volume"].to_numpy()
+    h_arr, l_arr, v_arr = win["High"].to_numpy(), win["Low"].to_numpy(), win["Volume"].to_numpy()
     left_peak_idx = int(np.argmax(h_arr[:45]))
     left_rim = h_arr[left_peak_idx]
     if left_peak_idx < 35:
@@ -205,7 +208,6 @@ def detect_patterns(df):
             bottom_idx = left_peak_idx + 5 + bottom_rel
             cup_low = l_arr[bottom_idx]
             depth = (left_rim - cup_low) / left_rim
-            # Правый край чашки и ручка (последние 15 дней)
             right_rim = h_arr[bottom_idx + 5:-4].max() if bottom_idx + 5 < len(h_arr) - 4 else 0
             handle_low = l_arr[-12:].min()
             handle_depth = (right_rim - handle_low) / right_rim if right_rim > 0 else 1
@@ -214,9 +216,9 @@ def detect_patterns(df):
             if (0.12 <= depth <= 0.35) and rim_match and (0.02 <= handle_depth <= 0.12) and (cur >= right_rim * 0.94) and handle_vol_low:
                 patterns.append({"code": "Cup&Handle", "name": "Чашка с ручкой"})
 
-    # 3. Double Bottom (Двойное дно W): два минимума за 90 дней на одном уровне + возврат к линии шеи
+    # 3. Double Bottom (Двойное дно W)
     sub = df.iloc[-90:]
-    sl, sh, sc = sub["Low"].to_numpy(), sub["High"].to_numpy(), sub["Close"].to_numpy()
+    sl, sh = sub["Low"].to_numpy(), sub["High"].to_numpy()
     mid = len(sl) // 2
     idx1 = int(np.argmin(sl[:mid - 5]))
     idx2 = mid + 5 + int(np.argmin(sl[mid + 5:-5])) if mid + 5 < len(sl) - 5 else -1
@@ -228,11 +230,10 @@ def detect_patterns(df):
         if lows_similar and (w_height >= 0.08) and (neckline * 0.94 <= cur <= neckline * 1.04):
             patterns.append({"code": "DoubleBottom", "name": "Двойное дно (W)"})
 
-    # 4. Ascending Triangle (Восходящий треугольник / поджатие к сопротивлению за 60 дней)
+    # 4. Ascending Triangle (Восходящий треугольник)
     t_sub = df.iloc[-60:]
     th, tl = t_sub["High"].to_numpy(), t_sub["Low"].to_numpy()
     res_lvl = th.max()
-    # Проверяем 2+ касания верхней границы и рост минимумов по третям окна
     touches = int(np.sum(th >= res_lvl * 0.985))
     l_part1, l_part2, l_part3 = tl[:20].min(), tl[20:40].min(), tl[40:].min()
     if (touches >= 3) and (l_part3 > l_part2 > l_part1) and (cur >= res_lvl * 0.965):
@@ -243,6 +244,7 @@ def detect_patterns(df):
 
 def analyse(t, df, sector=""):
     c = df["Close"]
+    v = df["Volume"]
     ema5, ema20, ema50 = (c.ewm(span=s, adjust=False).mean() for s in (5, 20, 50))
     sma20, sma50, sma100, sma200 = (c.rolling(s).mean() for s in (20, 50, 100, 200))
     td, td_str, td_mom = tci(df)
@@ -253,6 +255,14 @@ def analyse(t, df, sector=""):
     hi52, lo52 = c.rolling(252, min_periods=200).max(), c.rolling(252, min_periods=200).min()
     pos52 = (c - lo52) / (hi52 - lo52).replace(0, np.nan)
     atr14 = float(atr(df, 14).iloc[-1])
+
+    # Объём и ликвидность
+    vol_sma20 = float(v.rolling(20).mean().iloc[-1])
+    last_vol = float(v.iloc[-1])
+    rvol = round(last_vol / vol_sma20, 2) if vol_sma20 > 0 else 1.0
+    dollar_vol_m = round(float((c * v).rolling(20).mean().iloc[-1]) / 1e6, 1)
+    cmf20_val = cmf(df, 20).iloc[-1]
+    cmf20 = round(float(cmf20_val), 2) if pd.notna(cmf20_val) else 0.0
 
     def chg(n):
         return float(c.iloc[-1] / c.iloc[-1 - n] - 1) * 100 if len(c) > n else 0.0
@@ -274,7 +284,10 @@ def analyse(t, df, sector=""):
         "name": WATCH_NAMES.get(t, ""),
         "sector": sector,
         "price": round(last_close, 2), "chg_d": round(chg(1), 2),
-        "volume": int(df["Volume"].iloc[-1]),
+        "volume": int(last_vol),
+        "rvol": rvol,
+        "dollar_vol": dollar_vol_m,
+        "cmf": cmf20,
         "atr": round(atr14, 2),
         "entry": entry,
         "stop": stop,
@@ -313,11 +326,12 @@ def analyse(t, df, sector=""):
 
 
 def build_weekly_chart_data(df, bars=95):
-    """Формирует недельные свечи, скользящие средние и уровни поддержки для графика идеи."""
+    """Формирует недельные свечи, объёмы, скользящие средние и уровни поддержки для графика идеи."""
     w = weekly(df).copy()
     w["ema20"] = w["Close"].ewm(span=20, adjust=False).mean()
     w["sma50"] = w["Close"].rolling(50).mean()
     w["sma200d"] = w["Close"].rolling(40).mean()
+    w["vsma20"] = w["Volume"].rolling(20).mean()
 
     tail = w.tail(bars)
     candles = []
@@ -328,6 +342,8 @@ def build_weekly_chart_data(df, bars=95):
             "h": round(float(row["High"]), 2),
             "l": round(float(row["Low"]), 2),
             "c": round(float(row["Close"]), 2),
+            "v": int(row["Volume"]),
+            "vsma": int(row["vsma20"]) if pd.notna(row["vsma20"]) else None,
             "e20": round(float(row["ema20"]), 2) if pd.notna(row["ema20"]) else None,
             "s50": round(float(row["sma50"]), 2) if pd.notna(row["sma50"]) else None,
             "s200": round(float(row["sma200d"]), 2) if pd.notna(row["sma200d"]) else None,
@@ -388,7 +404,7 @@ def rank_table(rows, key):
 
 
 def pick_ideas(sp500_rows, raw_data, rank_tci, limit=15):
-    """Отбирает акции в аптренде с бычьим сигналом, определяет фигуры ТА и прикрепляет недельный график."""
+    """Отбирает акции в аптренде с бычьим сигналом, определяет фигуры ТА, объёмы и недельный график."""
     sec_pos = {r["symbol"]: r["pos"] for r in rank_tci}
     candidates = []
     for r in sp500_rows:
@@ -411,6 +427,9 @@ def pick_ideas(sp500_rows, raw_data, rank_tci, limit=15):
             "patterns": pats,
             "price": r["price"],
             "chg_d": r["chg_d"],
+            "rvol": r["rvol"],
+            "cmf": r["cmf"],
+            "dollar_vol": r["dollar_vol"],
             "tci_d": r["tci_d"],
             "tci_w": r["tci_w"],
             "atr": r["atr"],
