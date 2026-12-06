@@ -6,7 +6,7 @@
 <title>Market Dashboard</title>
 <style>
   body{font-family:Segoe UI,Arial,sans-serif;margin:0;background:#f6f7f9;color:#222}
-  .wrap{max-width:1250px;margin:0 auto;padding:20px}
+  .wrap{max-width:1340px;margin:0 auto;padding:20px}
   h2{font-weight:500;margin:28px 0 12px}
   .card{background:#fff;border:1px solid #e3e5e8;border-radius:6px;padding:16px;overflow-x:auto}
   table{border-collapse:collapse;width:100%;font-size:13px}
@@ -45,7 +45,13 @@
   .calc label{display:flex;align-items:center;gap:6px;color:#444}
   .calc input{width:95px;padding:4px 8px;border:1px solid #ccc;border-radius:4px;font-size:13px}
   .badge{background:#eef3fc;color:#1a73e8;padding:2px 6px;border-radius:4px;font-weight:600;font-size:11px;display:inline-block}
-  .pat-badge{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;padding:2px 6px;border-radius:4px;font-weight:600;font-size:11px;display:inline-block;margin:1px}
+  .sctr-badge{padding:2px 6px;border-radius:4px;font-weight:700;font-size:11px;display:inline-block;text-decoration:none}
+  .sctr-hi{background:#dcfce7;color:#15803d;border:1px solid #86efac}
+  .sctr-mid{background:#fef9c3;color:#a16207;border:1px solid #fde047}
+  .sctr-lo{background:#f3f4f6;color:#4b5563;border:1px solid #d1d5db}
+  td.pat-col{max-width:110px;white-space:normal;line-height:1.2}
+  .pat-badge{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;padding:1px 5px;border-radius:3px;font-weight:600;font-size:10px;display:inline-block;margin:1px}
+  td.why-col{text-align:left;font-size:11.5px;color:#374151;min-width:185px;max-width:255px;line-height:1.35}
   tr.clickable{cursor:pointer}
   tr.clickable:hover{background:#f0f6ff}
   .note{font-size:12px;color:#777;margin-top:30px}
@@ -96,7 +102,8 @@
     <table id="ideas"></table>
   </div>
   <p class="note">TCI (Triple Cross Indicator): ↑ TCI+ — гистограмма MACD &gt; 0, RSI(13) &gt; RSI(65), PPO(12,26) &gt; PPO(55,80);
-  ↓ TCI− — все три наоборот; • — нет сигнала. RVOL — отношение дневного объёма к среднему за 20 дней; CMF(20) — денежный поток Чайкина.
+  ↓ TCI− — все три наоборот; • — нет сигнала. SCTR (0–99.9) — рейтинг относительной технической силы по методике StockCharts внутри S&amp;P 500.
+  RVOL — отношение дневного объёма к среднему за 20 дней; CMF(20) — денежный поток Чайкина.
   Уровни сделок: Вход = High + 0.05×ATR(14), Стоп = Вход − 1.5×ATR, Цель = Вход + 3.0×ATR (R/R 2:1). Данные: Yahoo Finance. Не является инвестиционной рекомендацией.</p>
 </div>
 
@@ -160,7 +167,6 @@ function drawWatchAnalysis(){
   const uup = wMap.UUP, tlt = wMap.TLT, gld = wMap.GLD, uso = wMap.USO;
   if(!spy || !qqq || !iwm) return;
 
-  // 1. Сравнение индексов США
   let idxLine = '';
   if(qqq.chg_d < -1 && iwm.chg_d > qqq.chg_d + 1){
     idxLine = `<b>Расхождение индексов:</b> тяжеловесные технологии <b>QQQ</b> (${fmtPctPlain(qqq.chg_d)}) и <b>SPY</b> (${fmtPctPlain(spy.chg_d)}) корректируются, тогда как компании малой капитализации <b>IWM</b> (${fmtPctPlain(iwm.chg_d)}, за неделю ${fmtPctPlain(iwm.week)}, <code>tci.d = ↑</code>) держатся заметно крепче — капитал перетекает из перегретых мега-капов в более широкий рынок.`;
@@ -172,7 +178,6 @@ function drawWatchAnalysis(){
     idxLine = `<b>Смешанная динамика индексов:</b> <b>SPY</b> ${fmtPctPlain(spy.chg_d)} (${fmtPctPlain(spy.month)} за мес.), <b>QQQ</b> ${fmtPctPlain(qqq.chg_d)}, <b>IWM</b> ${fmtPctPlain(iwm.chg_d)}.`;
   }
 
-  // 2. Развёрнутый разбор макро-активов (UUP, TLT, GLD, USO)
   const macroItems = [];
   if(uup){
     const volTag = (uup.rvol || 1) >= 1.2 ? `, всплеск объёма RVOL <b>${uup.rvol.toFixed(2)}x</b>` : '';
@@ -211,7 +216,6 @@ function drawWatchAnalysis(){
     macroItems.push(`<li><b>USO (Нефть WTI — ${fmtPctPlain(uso.chg_d)} за день, ${fmtPctPlain(uso.month)} за мес.):</b> ${usoMeaning}</li>`);
   }
 
-  // 3. Отрасли и конкретные места для покупок
   const sectors = (D.watch || []).filter(r => r.symbol.startsWith('XL'));
   const sunSectors = sectors.filter(r => r.trend_d === 'sun' && r.trend_w === 'sun');
   const topTciSectors = (D.rank_tci || []).slice(0, 3).map(r => r.symbol);
@@ -221,7 +225,6 @@ function drawWatchAnalysis(){
   if(sunSectors.length) secLine += ` (${sunSectors.map(r => `<b>${r.symbol}</b>`).join(', ')})`;
   secLine += `; по свежему импульсу TCI лидируют <b>${topTciSectors.join(', ')}</b>, а под наибольшим давлением находятся <b>${weakTciSectors.join(', ')}</b>.`;
 
-  // 4. Улучшенный практический совет: кэш или где покупать акции
   const buyTargets = topTciSectors.map(s => wMap[s] ? `<b>${s}</b> (${wMap[s].name})` : `<b>${s}</b>`).join(', ');
   const avoidTargets = weakTciSectors.map(s => wMap[s] ? `<b>${s}</b> (${wMap[s].name})` : `<b>${s}</b>`).join(', ');
 
@@ -388,7 +391,13 @@ function drawRotationAnalysis(){
 
 function fmtPatterns(pats){
   if(!pats || !pats.length) return '<span style="color:#999">-</span>';
-  return pats.map(p => `<span class="pat-badge" title="${p.name}">${p.name}</span>`).join(' ');
+  return pats.map(p => `<span class="pat-badge" title="${p.name}">${p.short || p.name}</span>`).join(' ');
+}
+
+function fmtSctr(val, sym){
+  const v = Number(val || 0).toFixed(1);
+  const cls = val >= 80 ? 'sctr-hi' : (val >= 60 ? 'sctr-mid' : 'sctr-lo');
+  return `<a class="sctr-badge ${cls}" href="https://stockcharts.com/freecharts/sctr.html" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="StockCharts Technical Rank (${sym})">${v}</a>`;
 }
 
 function drawIdeas(){
@@ -403,7 +412,7 @@ function drawIdeas(){
     $('ideas').innerHTML = '<tr><td>Подходящих сигналов по заданным фильтрам сейчас нет.</td></tr>';
     return;
   }
-  $('ideas').innerHTML = '<tr><th>тикер</th><th>сектор (ранг)</th><th>фигура ТА</th><th>цена</th><th>tci.d</th><th>RVOL</th><th>ATR(14)</th><th>купить (Entry)</th><th>стоп (Stop)</th><th>продать (Target)</th><th>кол-во акций</th><th>сумма ($)</th></tr>' +
+  $('ideas').innerHTML = '<tr><th>тикер</th><th>сектор</th><th>SCTR</th><th>фигура</th><th>почему покупать</th><th>цена</th><th>tci.d</th><th>RVOL</th><th>ATR</th><th>купить</th><th>стоп</th><th>цель</th><th>акций</th><th>сумма</th></tr>' +
     list.map((r, idx) => {
       const perShareRisk = r.entry - r.stop;
       const shares = perShareRisk > 0 ? Math.floor(riskUsd / perShareRisk) : 0;
@@ -413,7 +422,9 @@ function drawIdeas(){
       return `<tr class="clickable" data-idx="${idx}" title="Нажмите, чтобы открыть недельный график, объёмы и уровни">
         <td class="sym">${r.symbol} 📈</td>
         <td><span class="badge">${r.sector}</span> #${r.sec_rank}</td>
-        <td>${fmtPatterns(r.patterns)}</td>
+        <td>${fmtSctr(r.sctr, r.symbol)}</td>
+        <td class="pat-col">${fmtPatterns(r.patterns)}</td>
+        <td class="why-col">${r.why || '-'}</td>
         <td><span class="small ${r.chg_d>=0?'pos':'neg'}">${r.chg_d>=0?'+':''}${r.chg_d}%</span>${r.price}</td>
         <td>${tciIcon(r.tci_d)}</td>
         <td class="${rvolCls}"><b>${rvolVal.toFixed(2)}x</b></td>
@@ -438,7 +449,7 @@ function openIdeaModal(item){
   const patHtml = (item.patterns && item.patterns.length)
     ? item.patterns.map(p => `<span class="pat-badge">${p.name}</span>`).join(' ')
     : '';
-  $('mTitle').innerHTML = `${item.symbol} <span class="badge">${item.sector} #${item.sec_rank}</span> ${patHtml} — Недельный график ($${item.price})`;
+  $('mTitle').innerHTML = `${item.symbol} <span class="badge">${item.sector} #${item.sec_rank}</span> ${fmtSctr(item.sctr, item.symbol)} ${patHtml} — Недельный график ($${item.price})`;
   $('mMaSigs').innerHTML = `
     <div class="ma-box"><div class="lbl">ema5<br>ema20</div>${arrow(item.ema5_20)}<div class="vals">${m.ema5} / ${m.ema20}</div></div>
     <div class="ma-box"><div class="lbl">ema20<br>ema50</div>${arrow(item.ema20_50)}<div class="vals">${m.ema20} / ${m.ema50}</div></div>
