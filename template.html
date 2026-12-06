@@ -32,10 +32,12 @@
   .rk table{width:auto;min-width:255px}
   .rk-insight{flex:1;min-width:320px;display:flex;flex-direction:column}
   .rk-insight .card{flex:1;font-size:13px;line-height:1.55;color:#333}
+  .summary-box{margin-top:14px;padding-top:12px;border-top:1px solid #e6e8eb;font-size:13px;line-height:1.55;color:#333}
+  .summary-title{font-weight:600;color:#111;margin-bottom:6px;font-size:13px}
   .ins-list{margin:0;padding-left:18px}
-  .ins-list li{margin-bottom:10px}
+  .ins-list li{margin-bottom:6px}
   .ins-list li:last-child{margin-bottom:0}
-  .ins-tip{margin-top:12px;padding-top:10px;border-top:1px solid #eee;font-size:12px;color:#555}
+  .ins-tip{margin-top:10px;padding:8px 10px;background:#f8fafc;border-left:3px solid #1a73e8;border-radius:0 4px 4px 0;font-size:12.5px;color:#222}
   .calc{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:13px}
   .calc label{display:flex;align-items:center;gap:6px;color:#444}
   .calc input{width:95px;padding:4px 8px;border:1px solid #ccc;border-radius:4px;font-size:13px}
@@ -67,9 +69,15 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="card"><table id="watch"></table></div>
+  <div class="card">
+    <table id="watch"></table>
+    <div class="summary-box" id="watchAnalysis"></div>
+  </div>
   <h2>Статус рынка на <span id="asof"></span> — <b id="status"></b> <small id="score" class="neu"></small></h2>
-  <div class="card"><div class="grid" id="breadth"></div></div>
+  <div class="card">
+    <div class="grid" id="breadth"></div>
+    <div class="summary-box" id="breadthAnalysis"></div>
+  </div>
   <div class="rk">
     <div class="rk-col"><h2>Рейтинг TCI Range</h2><div class="card"><table id="rtci"></table></div></div>
     <div class="rk-col"><h2>52-High/Low Range</h2><div class="card"><table id="r52"></table></div></div>
@@ -117,6 +125,7 @@ const arrow = up => `<span class="ar ${up?'up':'dn'}">${up?'↑':'↓'}</span>`;
 const tciIcon = v => v>0?'<span class="ar up" title="TCI+">↑</span>':v<0?'<span class="ar dn" title="TCI−">↓</span>':'<span class="ar gr" title="нет сигнала">•</span>';
 const icon = t => ({sun:'☀️',cloud:'☁️',rain:'🌧️'})[t];
 const pct = v => `<span class="${v>=0?'pos':'neg'}">${v>=0?'+':''}${v.toFixed(2)}%</span>`;
+const fmtPctPlain = v => `${v>=0?'+':''}${v.toFixed(2)}%`;
 const cols = [
   ['symbol','symbol',r=>`${r.symbol}${r.name?`<span class="desc">${r.name}</span>`:''}`,'sym'],
   ['sec_rank','ранг<br>TCI',r=>r.sec_rank<99?`<span class="badge">#${r.sec_rank}</span>`:'-'],
@@ -141,6 +150,72 @@ function drawWatch(){
   $('watch').querySelectorAll('th').forEach(th=>th.addEventListener('click',()=>{
     const k=th.dataset.k; asc = sortKey===k ? !asc : true; sortKey=k; drawWatch();}));
 }
+
+function drawWatchAnalysis(){
+  const wMap = Object.fromEntries((D.watch || []).map(r => [r.symbol, r]));
+  const spy = wMap.SPY, qqq = wMap.QQQ, iwm = wMap.IWM, dia = wMap.DIA;
+  if(!spy || !qqq || !iwm) return;
+
+  // 1. Сравнение индексов США
+  let idxLine = '';
+  if(qqq.chg_d < -1 && iwm.chg_d > qqq.chg_d + 1){
+    idxLine = `<b>Расхождение индексов:</b> тяжеловесные технологии <b>QQQ</b> (${fmtPctPlain(qqq.chg_d)}) и <b>SPY</b> (${fmtPctPlain(spy.chg_d)}) находятся под давлением, тогда как компании малой капитализации <b>IWM</b> (${fmtPctPlain(iwm.chg_d)}, за неделю ${fmtPctPlain(iwm.week)}, <code>tci.d = ↑</code>) выглядят заметно устойчивее — деньги перетекают из мега-капов в более широкий рынок.`;
+  } else if(spy.chg_d > 0 && qqq.chg_d > 0 && iwm.chg_d > 0){
+    idxLine = `<b>Синхронный рост индексов:</b> <b>SPY</b> (${fmtPctPlain(spy.chg_d)}), <b>QQQ</b> (${fmtPctPlain(qqq.chg_d)}) и <b>IWM</b> (${fmtPctPlain(iwm.chg_d)}) растут единым фронтом, поддерживая аппетит к риску.`;
+  } else if(spy.chg_d < 0 && qqq.chg_d < 0 && iwm.chg_d < 0){
+    idxLine = `<b>Коррекция по всем индексам:</b> <b>SPY</b> (${fmtPctPlain(spy.chg_d)}), <b>QQQ</b> (${fmtPctPlain(qqq.chg_d)}) и <b>IWM</b> (${fmtPctPlain(iwm.chg_d)}) закрылись в минусе; на месячном горизонте <b>SPY</b> (${fmtPctPlain(spy.month)}) остаётся в фазе консолидации.`;
+  } else {
+    idxLine = `<b>Смешанная динамика индексов:</b> <b>SPY</b> ${fmtPctPlain(spy.chg_d)} (${fmtPctPlain(spy.month)} за мес.), <b>QQQ</b> ${fmtPctPlain(qqq.chg_d)}, <b>IWM</b> ${fmtPctPlain(iwm.chg_d)}.`;
+  }
+
+  // 2. Макро-активы и аномальные объёмы
+  const macroSyms = ['UUP', 'TLT', 'GLD', 'USO'];
+  const strongMacro = macroSyms.map(s => wMap[s]).filter(r => r && (r.trend_d === 'sun' || (r.rvol || 1) >= 1.2));
+  let macroLine = '';
+  if(strongMacro.length){
+    const parts = strongMacro.map(r => {
+      const notes = [];
+      if(r.trend_d === 'sun' && r.trend_w === 'sun') notes.push('устойчивый аптренд ☀️☀️');
+      if((r.rvol || 1) >= 1.2) notes.push(`повышенный объём RVOL ${r.rvol.toFixed(2)}x`);
+      if(r.tci_d === 1) notes.push('TCI+');
+      return `<b>${r.symbol}</b> (${r.name}, ${fmtPctPlain(r.chg_d)} за день, ${fmtPctPlain(r.week)} за нед. — ${notes.join(', ')})`;
+    });
+    macroLine = `<b>Макро-активы и объёмы:</b> выделяются ${parts.join('; ')}.`;
+  } else {
+    const uup = wMap.UUP, gld = wMap.GLD;
+    macroLine = `<b>Макро-фон спокойный:</b> доллар <b>UUP</b> (${fmtPctPlain(uup ? uup.week : 0)} за нед.) и золото <b>GLD</b> (${fmtPctPlain(gld ? gld.week : 0)} за нед.) торгуются без аномальных всплесков объёма.`;
+  }
+
+  // 3. Отрасли с полным подтверждением тренда
+  const sunSectors = (D.watch || []).filter(r => r.symbol.startsWith('XL') && r.trend_d === 'sun' && r.trend_w === 'sun');
+  const activeSun = sunSectors.filter(r => r.tci_d >= 0);
+  const weakSun = sunSectors.filter(r => r.tci_d < 0);
+  let secLine = `<b>Тренды отраслей:</b> двойное «солнышко» (☀️☀️) удерживают ${sunSectors.length} из 11 секторов`;
+  if(activeSun.length) secLine += ` — из них живой импульс сохраняют <b>${activeSun.map(r => r.symbol).join(', ')}</b>`;
+  if(weakSun.length) secLine += ` (в <b>${weakSun.map(r => r.symbol).join(', ')}</b> импульс <code>tci.d</code> уже развернулся вниз)`;
+  secLine += '.';
+
+  // 4. Практический совет
+  let tip = '';
+  if(qqq.chg_d < -1 && iwm.tci_d === 1){
+    tip = `не спешите выкупать просадку в перегретых техгигантах (<b>QQQ</b>, <b>XLK</b>), пока <code>ema5 &lt; ema20</code>; фокус лучше сместить на акции из сильных секторов и бумаг средней/малой капитализации.`;
+  } else if(spy.ema5_20 && spy.tci_d === 1){
+    tip = `краткосрочный тренд по <b>SPY</b> и <b>QQQ</b> направлен вверх — можно работать от покупок в лидирующих отраслях (<b>${activeSun.slice(0,3).map(r=>r.symbol).join(', ') || 'топ TCI'}</b>).`;
+  } else {
+    tip = `по <b>SPY</b> краткосрочные средние (<code>ema5/ema20</code>) ещё не подтвердили разворот вверх — входите только по отложенным ордерам на пробой и следите за силой доллара (<b>UUP</b>).`;
+  }
+
+  $('watchAnalysis').innerHTML = `
+    <div class="summary-title">Выводы по таблице индексов и активов:</div>
+    <ul class="ins-list">
+      <li>${idxLine}</li>
+      <li>${macroLine}</li>
+      <li>${secLine}</li>
+    </ul>
+    <div class="ins-tip"><b>Практический совет:</b> ${tip}</div>
+  `;
+}
+
 function bar([g,r]){const p=g+r?g/(g+r)*100:50;
   return `<div class="bar"><div class="g" style="width:${p}%">${g}</div><div class="r">${r}</div></div>`}
 function range(label,l,h,v,title){return `<div class="bl" title="${title||''}">${label}</div><div class="range">
@@ -152,6 +227,54 @@ function drawBreadth(){
    + `<div>${range('52-High/Low Range','52-low','52-high',D.pos_avg)}</div>`
    + `<div>${range('TCI Range','tci-','tci+',D.tci_pos,`TCI+: ${p}, нет сигнала: ${n}, TCI−: ${m}`)}</div>`;
 }
+
+function drawBreadthAnalysis(){
+  const b = D.breadth || {};
+  const sma200 = b['SMA200 Above/Below'] || [0, 0];
+  const sma50 = b['SMA50 Above/Below'] || [0, 0];
+  const advDec = b['Advancing/Declining'] || [0, 0];
+  const hiLo = b['New 52-High/Low'] || [0, 0];
+  const total = (sma200[0] + sma200[1]) || 500;
+  const pct200 = ((sma200[0] / total) * 100).toFixed(1);
+  const pct50 = ((sma50[0] / total) * 100).toFixed(1);
+  const [tPlus, tNeu, tMinus] = D.tci_counts || [0, 0, 0];
+
+  const spy = (D.watch || []).find(r => r.symbol === 'SPY');
+  let regimeLine = '';
+  if(D.score >= 6){
+    regimeLine = `<b>Широкое участие покупателей (${D.score > 0 ? '+' : ''}${D.score.toFixed(1)} из +10):</b> в зелёной зоне находятся ${b['Status'][0]} из 10 индикаторов. В последнюю сессию выросли <b>${advDec[0]}</b> акций S&P 500 против <b>${advDec[1]}</b> упавших, а новых годовых максимумов в ${(hiLo[0] / Math.max(1, hiLo[1])).toFixed(0)} раз больше, чем минимумов (<b>${hiLo[0]}</b> против <b>${hiLo[1]}</b>).`;
+  } else if(D.score > 0){
+    regimeLine = `<b>Умеренно бычий рынок (${D.score > 0 ? '+' : ''}${D.score.toFixed(1)}):</b> положительный перевес сохраняют ${b['Status'][0]} из 10 индикаторов (растущих акций <b>${advDec[0]}</b> против <b>${advDec[1]}</b>), но рынок движется избирательно.`;
+  } else {
+    regimeLine = `<b>Медвежье давление (${D.score.toFixed(1)}):</b> большинство индикаторов ширины рынка в красной зоне (падающих акций <b>${advDec[1]}</b> против <b>${advDec[0]}</b>), широкий рынок ослабевает.`;
+  }
+
+  let divLine = '';
+  if(D.score >= 6 && spy && spy.chg_d < -0.5){
+    divLine = `<b>Бычья дивергенция с индексом:</b> несмотря на снижение самого индекса <b>SPY</b> (${fmtPctPlain(spy.chg_d)}) из-за распродажи отдельных гигантов, большинство акций S&P 500 закрылось в плюсе — внутреннее здоровье рынка остаётся крепким.`;
+  } else {
+    divLine = `<b>Глубина тренда и импульс:</b> выше 200-дневной средней торгуются <b>${pct200}%</b> акций (${sma200[0]} из ${total}), выше 50-дневной — <b>${pct50}%</b>. По осциллятору TCI в фазе чистого роста находятся <b>${tPlus}</b> бумаг, в нейтральной зоне — <b>${tNeu}</b>, в фазе снижения — <b>${tMinus}</b>.`;
+  }
+
+  let tip = '';
+  if(D.score >= 6){
+    tip = `ширина рынка полностью подтверждает бычий сценарий — можно использовать стандартный рабочий риск (<b>1.0%</b> на сделку) и открывать новые позиции по пробойным сетапам из списка идей.`;
+  } else if(D.score > 0){
+    tip = `рынок остаётся бычьим, но без единодушного импульса — выбирайте только акции с <code>RVOL &gt; 1.0x</code> и сильным сектором, не завышая объём позиций.`;
+  } else {
+    tip = `широкий рынок в коррекции — сократите риск на сделку вдвое (до <b>0.5%</b>), подтяните стопы по открытым позициям и избегайте агрессивных покупок.`;
+  }
+
+  $('breadthAnalysis').innerHTML = `
+    <div class="summary-title">Что говорит ширина рынка S&P 500:</div>
+    <ul class="ins-list">
+      <li>${regimeLine}</li>
+      <li>${divLine}</li>
+    </ul>
+    <div class="ins-tip"><b>Практический совет:</b> ${tip}</div>
+  `;
+}
+
 const sgn=v=>v===0?'-':(v>0?'+':'')+v;
 function rank(id,data){$(id).innerHTML='<tr><th>symbol</th><th>pos</th><th>day</th><th>week</th><th>month</th></tr>'+
   data.map(r=>`<tr><td class="sym">${r.symbol}</td><td>${r.pos}</td><td>${sgn(r.day)}</td><td>${sgn(r.week)}</td><td>${sgn(r.month)}</td></tr>`).join('')}
@@ -350,7 +473,6 @@ function renderWeeklySvg(){
     svg += `<text x="${W - padR + 6}" y="${Number(y) + 4}" font-size="11" fill="#666">$${p.toFixed(2)}</text>`;
   }
 
-  // Гистограмма недельных объёмов и SMA 20 объёма в нижней части графика
   if(showVol){
     const maxV = Math.max(...candles.map(c => Math.max(c.v || 0, c.vsma || 0)), 1);
     const yVolOf = v => volBaseY - (v / maxV) * volH;
@@ -433,7 +555,7 @@ $('status').className=D.score>0?'bull':D.score<0?'bear':'neu';
 $('score').textContent=`(${D.score>0?'+':''}${D.score.toFixed(1)})`;
 $('cap').addEventListener('input', drawIdeas);
 $('risk').addEventListener('input', drawIdeas);
-drawWatch(); drawBreadth(); rank('rtci',D.rank_tci); rank('r52',D.rank_52); drawRotationAnalysis(); drawIdeas();
+drawWatch(); drawWatchAnalysis(); drawBreadth(); drawBreadthAnalysis(); rank('rtci',D.rank_tci); rank('r52',D.rank_52); drawRotationAnalysis(); drawIdeas();
 </script>
 </body>
 </html>
