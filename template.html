@@ -85,7 +85,8 @@
     <table id="ideas"></table>
   </div>
   <p class="note">TCI (Triple Cross Indicator): ↑ TCI+ — гистограмма MACD &gt; 0, RSI(13) &gt; RSI(65), PPO(12,26) &gt; PPO(55,80);
-  ↓ TCI− — все три наоборот; • — нет сигнала. Уровни сделок: Вход = High + 0.05×ATR(14), Стоп = Вход − 1.5×ATR, Цель = Вход + 3.0×ATR (R/R 2:1). Данные: Yahoo Finance. Не является инвестиционной рекомендацией.</p>
+  ↓ TCI− — все три наоборот; • — нет сигнала. RVOL — отношение дневного объёма к среднему за 20 дней; CMF(20) — денежный поток Чайкина.
+  Уровни сделок: Вход = High + 0.05×ATR(14), Стоп = Вход − 1.5×ATR, Цель = Вход + 3.0×ATR (R/R 2:1). Данные: Yahoo Finance. Не является инвестиционной рекомендацией.</p>
 </div>
 
 <div class="modal-bg" id="modalBg">
@@ -101,6 +102,7 @@
       <label><input type="checkbox" id="chkS50" checked><span class="dot" style="background:#2563eb"></span> SMA 50 (нед.)</label>
       <label><input type="checkbox" id="chkS200" checked><span class="dot" style="background:#9333ea"></span> SMA 200 (дневн. / 40 нед.)</label>
       <label><input type="checkbox" id="chkSup" checked><span class="dot" style="background:#0d9488"></span> Уровни поддержки и сделки</label>
+      <label><input type="checkbox" id="chkVol" checked><span class="dot" style="background:#64748b"></span> Объёмы (нед. + SMA 20)</label>
     </div>
     <div id="mChart" style="width:100%;overflow-x:auto"></div>
     <div class="levels-grid" id="mLevels"></div>
@@ -119,7 +121,7 @@ const cols = [
   ['symbol','symbol',r=>`${r.symbol}${r.name?`<span class="desc">${r.name}</span>`:''}`,'sym'],
   ['sec_rank','ранг<br>TCI',r=>r.sec_rank<99?`<span class="badge">#${r.sec_rank}</span>`:'-'],
   ['price','price',r=>`<span class="small ${r.chg_d>=0?'pos':'neg'}">${r.chg_d>=0?'+':''}${r.chg_d}%</span>${r.price}`],
-  ['volume','volume',r=>fmtVol(r.volume)],
+  ['volume','volume',r=>`<span class="small ${(r.rvol||1)>=1.2?'pos':'neu'}" title="RVOL (к среднему за 20 дн.)">${(r.rvol||1).toFixed(2)}x</span>${fmtVol(r.volume)}`],
   ['ema5_20','ema5<br>ema20',r=>arrow(r.ema5_20)],
   ['ema20_50','ema20<br>ema50',r=>arrow(r.ema20_50)],
   ['sma20_100','sma20<br>sma100',r=>arrow(r.sma20_100)],
@@ -161,7 +163,6 @@ function drawRotationAnalysis(){
 
   const names = {};
   (D.watch || []).forEach(w => { names[w.symbol] = w.name || w.symbol; });
-  const tciMap = Object.fromEntries(tciList.map(r => [r.symbol, r]));
   const r52Map = Object.fromEntries(r52List.map(r => [r.symbol, r]));
 
   const defensive = new Set(['XLP', 'XLV', 'XLU', 'XLRE']);
@@ -184,7 +185,6 @@ function drawRotationAnalysis(){
     moodText = `на вершине годовой силы находятся ${top52.map(r=>`<b>${r.symbol}</b> (#${r.pos})`).join(', ')}, а по свежему импульсу TCI лидируют ${topTci.map(r=>`<b>${r.symbol}</b> (#${r.pos})`).join(', ')}.`;
   }
 
-  // Свежий приток: топ-4 TCI, но в нижней половине 52-High/Low (pos >= 6) или резкий рывок
   const freshInflow = tciList.slice(0, 4).filter(r => {
     const p52 = r52Map[r.symbol] ? r52Map[r.symbol].pos : 99;
     return p52 >= 6 || r.week >= 2 || r.month >= 2;
@@ -199,7 +199,6 @@ function drawRotationAnalysis(){
     freshText = `<li><b>Свежий приток денег (ранний разворот):</b> ${parts.join('; ')} — импульс уже перешёл в рост, а акции ещё не перекуплены.</li>`;
   }
 
-  // Подтверждённые лидеры: топ-4 в обеих таблицах
   const dualLeaders = tciList.slice(0, 4).filter(r => r52Map[r.symbol] && r52Map[r.symbol].pos <= 4);
   let dualText = '';
   if(dualLeaders.length){
@@ -207,7 +206,6 @@ function drawRotationAnalysis(){
     dualText = `<li><b>Подтверждённые лидеры:</b> ${parts.join(', ')} держатся в первой четвёрке сразу в обеих таблицах — здесь совпадают и долгий тренд, и текущий импульс.</li>`;
   }
 
-  // Отток капитала: нижние 2 места TCI или сильное падение за месяц
   const weakSectors = tciList.slice(-2);
   const weakParts = weakSectors.map(r => {
     const p52 = r52Map[r.symbol] ? r52Map[r.symbol].pos : '-';
@@ -249,17 +247,20 @@ function drawIdeas(){
     $('ideas').innerHTML = '<tr><td>Подходящих сигналов по заданным фильтрам сейчас нет.</td></tr>';
     return;
   }
-  $('ideas').innerHTML = '<tr><th>тикер</th><th>сектор (ранг)</th><th>фигура ТА</th><th>цена</th><th>tci.d</th><th>ATR(14)</th><th>купить (Entry)</th><th>стоп (Stop)</th><th>продать (Target)</th><th>кол-во акций</th><th>сумма ($)</th></tr>' +
+  $('ideas').innerHTML = '<tr><th>тикер</th><th>сектор (ранг)</th><th>фигура ТА</th><th>цена</th><th>tci.d</th><th>RVOL</th><th>ATR(14)</th><th>купить (Entry)</th><th>стоп (Stop)</th><th>продать (Target)</th><th>кол-во акций</th><th>сумма ($)</th></tr>' +
     list.map((r, idx) => {
       const perShareRisk = r.entry - r.stop;
       const shares = perShareRisk > 0 ? Math.floor(riskUsd / perShareRisk) : 0;
       const posVal = (shares * r.entry).toFixed(0);
-      return `<tr class="clickable" data-idx="${idx}" title="Нажмите, чтобы открыть недельный график и уровни">
+      const rvolVal = r.rvol || 1.0;
+      const rvolCls = rvolVal >= 1.2 ? 'pos' : (rvolVal < 0.75 ? 'neg' : 'neu');
+      return `<tr class="clickable" data-idx="${idx}" title="Нажмите, чтобы открыть недельный график, объёмы и уровни">
         <td class="sym">${r.symbol} 📈</td>
         <td><span class="badge">${r.sector}</span> #${r.sec_rank}</td>
         <td>${fmtPatterns(r.patterns)}</td>
         <td><span class="small ${r.chg_d>=0?'pos':'neg'}">${r.chg_d>=0?'+':''}${r.chg_d}%</span>${r.price}</td>
         <td>${tciIcon(r.tci_d)}</td>
+        <td class="${rvolCls}"><b>${rvolVal.toFixed(2)}x</b></td>
         <td>${r.atr}</td>
         <td><b>${r.entry}</b></td>
         <td class="neg">${r.stop}</td>
@@ -289,6 +290,9 @@ function openIdeaModal(item){
     <div class="ma-box"><div class="lbl">sma50<br>sma200</div>${arrow(item.sma50_200)}<div class="vals">${m.sma50} / ${m.sma200}</div></div>
   `;
   const ch = item.chart || {};
+  const cmfVal = item.cmf !== undefined ? item.cmf : 0;
+  const cmfCls = cmfVal > 0.05 ? 'pos' : (cmfVal < -0.05 ? 'neg' : '');
+  const rvolVal = item.rvol || 1.0;
   $('mLevels').innerHTML = `
     <div class="lvl-item"><span>Вход (Entry):</span><b>$${item.entry}</b></div>
     <div class="lvl-item"><span>Стоп (Stop):</span><b class="neg">$${item.stop}</b></div>
@@ -298,6 +302,8 @@ function openIdeaModal(item){
     <div class="lvl-item"><span>SMA 50 / SMA 200:</span><b>$${m.sma50} / $${m.sma200}</b></div>
     <div class="lvl-item"><span>52-нед. мин / макс:</span><b>$${item.lo52} / $${item.hi52}</b></div>
     <div class="lvl-item"><span>Сопротивление (16 нед.):</span><b>$${ch.res1}</b></div>
+    <div class="lvl-item"><span>RVOL / Оборот (20д):</span><b>${rvolVal.toFixed(2)}x / $${item.dollar_vol || '-'}M</b></div>
+    <div class="lvl-item"><span>Денежный поток CMF(20):</span><b class="${cmfCls}">${cmfVal > 0 ? '+' : ''}${cmfVal.toFixed(2)}</b></div>
   `;
   renderWeeklySvg();
   $('modalBg').classList.add('open');
@@ -311,9 +317,14 @@ function renderWeeklySvg(){
   const showS50 = $('chkS50').checked;
   const showS200 = $('chkS200').checked;
   const showSup = $('chkSup').checked;
+  const showVol = $('chkVol').checked;
 
-  const W = 900, H = 360, padL = 12, padR = 64, padT = 16, padB = 26;
-  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const W = 900, H = 390, padL = 12, padR = 64, padT = 16, padB = 26;
+  const totalH = H - padT - padB;
+  const volH = showVol ? Math.round(totalH * 0.22) : 0;
+  const volGap = showVol ? 8 : 0;
+  const priceH = totalH - volH - volGap;
+  const volBaseY = padT + totalH;
 
   let vals = [];
   candles.forEach(c => {
@@ -327,8 +338,8 @@ function renderWeeklySvg(){
   const margin = (maxP - minP) * 0.06 || 1;
   minP -= margin; maxP += margin;
 
-  const yOf = p => padT + (maxP - p) / (maxP - minP) * plotH;
-  const step = plotW / candles.length;
+  const yOf = p => padT + (maxP - p) / (maxP - minP) * priceH;
+  const step = (W - padL - padR) / candles.length;
   const cw = Math.max(2, step * 0.62);
 
   let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:640px;height:auto;background:#fcfcfd;border:1px solid #e5e7eb;border-radius:6px">`;
@@ -337,6 +348,29 @@ function renderWeeklySvg(){
     const y = yOf(p).toFixed(1);
     svg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#eceef2" stroke-width="1"/>`;
     svg += `<text x="${W - padR + 6}" y="${Number(y) + 4}" font-size="11" fill="#666">$${p.toFixed(2)}</text>`;
+  }
+
+  // Гистограмма недельных объёмов и SMA 20 объёма в нижней части графика
+  if(showVol){
+    const maxV = Math.max(...candles.map(c => Math.max(c.v || 0, c.vsma || 0)), 1);
+    const yVolOf = v => volBaseY - (v / maxV) * volH;
+    svg += `<line x1="${padL}" y1="${(volBaseY - volH).toFixed(1)}" x2="${W - padR}" y2="${(volBaseY - volH).toFixed(1)}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="2,2"/>`;
+    svg += `<text x="${W - padR + 6}" y="${(volBaseY - volH + 10).toFixed(1)}" font-size="10" fill="#777">Vol ${fmtVol(maxV)}</text>`;
+    let vsmaPts = [];
+    candles.forEach((c, i) => {
+      const x = padL + i * step + step / 2;
+      const up = c.c >= c.o;
+      const col = up ? 'rgba(46,158,91,0.38)' : 'rgba(229,83,75,0.38)';
+      const yV = yVolOf(c.v || 0);
+      const barH = Math.max(1, volBaseY - yV);
+      svg += `<rect x="${(x - cw/2).toFixed(1)}" y="${yV.toFixed(1)}" width="${cw.toFixed(1)}" height="${barH.toFixed(1)}" fill="${col}"/>`;
+      if(c.vsma){
+        vsmaPts.push(`${x.toFixed(1)},${yVolOf(c.vsma).toFixed(1)}`);
+      }
+    });
+    if(vsmaPts.length > 1){
+      svg += `<polyline fill="none" stroke="#475569" stroke-width="1.3" points="${vsmaPts.join(' ')}"/>`;
+    }
   }
 
   if(showSup){
@@ -391,7 +425,7 @@ function renderWeeklySvg(){
 
 $('mClose').addEventListener('click', () => $('modalBg').classList.remove('open'));
 $('modalBg').addEventListener('click', e => { if(e.target === $('modalBg')) $('modalBg').classList.remove('open'); });
-['chkE20','chkS50','chkS200','chkSup'].forEach(id => $(id).addEventListener('change', renderWeeklySvg));
+['chkE20','chkS50','chkS200','chkSup','chkVol'].forEach(id => $(id).addEventListener('change', renderWeeklySvg));
 
 $('asof').textContent=D.asof;
 $('status').textContent=D.status;
