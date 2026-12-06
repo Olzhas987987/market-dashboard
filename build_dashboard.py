@@ -150,12 +150,6 @@ def atr(df, n=14):
 
 
 def tci(df):
-    """Triple Cross Indicator:
-       1) гистограмма MACD(12,26,9) выше/ниже нуля
-       2) гибридный RSI = RSI(13) - RSI(65) выше/ниже нуля
-       3) гибридный PPO = PPO(12,26) - PPO(55,80) выше/ниже нуля
-       Сигнал: +1 (TCI+) если все три бычьи, -1 (TCI-) если все три медвежьи, иначе 0.
-       Также возвращает «силу» 0..3 — сколько компонентов бычьи (для рейтинга)."""
     c = df["Close"]
     _, _, hist = macd(c)
     hyb_rsi = rsi(c, 13) - rsi(c, 65)
@@ -177,9 +171,10 @@ def analyse(t, df, sector=""):
     ema5, ema20, ema50 = (c.ewm(span=s, adjust=False).mean() for s in (5, 20, 50))
     sma20, sma50, sma100, sma200 = (c.rolling(s).mean() for s in (20, 50, 100, 200))
     td, td_str, td_mom = tci(df)
-    tw, _, _ = tci(weekly(df))
+    w_df = weekly(df)
+    tw, _, _ = tci(w_df)
     m_line, m_sig, m_hist = macd(c)
-    w = weekly(df)["Close"]
+    w = w_df["Close"]
     hi52, lo52 = c.rolling(252, min_periods=200).max(), c.rolling(252, min_periods=200).min()
     pos52 = (c - lo52) / (hi52 - lo52).replace(0, np.nan)
     atr14 = float(atr(df, 14).iloc[-1])
@@ -213,6 +208,17 @@ def analyse(t, df, sector=""):
         "ema20_50": bool(ema20.iloc[-1] > ema50.iloc[-1]),
         "sma20_100": bool(sma20.iloc[-1] > sma100.iloc[-1]),
         "sma50_200": bool(sma50.iloc[-1] > sma200.iloc[-1]),
+        "ma_vals": {
+            "ema5": round(float(ema5.iloc[-1]), 2),
+            "ema20": round(float(ema20.iloc[-1]), 2),
+            "ema50": round(float(ema50.iloc[-1]), 2),
+            "sma20": round(float(sma20.iloc[-1]), 2),
+            "sma50": round(float(sma50.iloc[-1]), 2),
+            "sma100": round(float(sma100.iloc[-1]), 2),
+            "sma200": round(float(sma200.iloc[-1]), 2),
+        },
+        "hi52": round(float(hi52.iloc[-1]), 2),
+        "lo52": round(float(lo52.iloc[-1]), 2),
         "above50": bool(last_close > sma50.iloc[-1]),
         "above200": bool(last_close > sma200.iloc[-1]),
         "tci_d": int(td.iloc[-1]), "tci_w": int(tw.iloc[-1]),
@@ -228,6 +234,43 @@ def analyse(t, df, sector=""):
         "hist_up": bool(m_hist.iloc[-1] > m_hist.iloc[-2]),
         "pos52_hist": pos52.fillna(-1).tolist(),
         "pos52": float(pos52.iloc[-1]) if pd.notna(pos52.iloc[-1]) else 0.5,
+    }
+
+
+def build_weekly_chart_data(df, bars=95):
+    """Формирует недельные свечи, скользящие средние и уровни поддержки для графика идеи."""
+    w = weekly(df).copy()
+    w["ema20"] = w["Close"].ewm(span=20, adjust=False).mean()
+    w["sma50"] = w["Close"].rolling(50).mean()
+    # Недельная SMA 40 соответствует дневной SMA 200
+    w["sma200d"] = w["Close"].rolling(40).mean()
+
+    tail = w.tail(bars)
+    candles = []
+    for idx, row in tail.iterrows():
+        candles.append({
+            "d": idx.strftime("%d.%m.%y"),
+            "o": round(float(row["Open"]), 2),
+            "h": round(float(row["High"]), 2),
+            "l": round(float(row["Low"]), 2),
+            "c": round(float(row["Close"]), 2),
+            "e20": round(float(row["ema20"]), 2) if pd.notna(row["ema20"]) else None,
+            "s50": round(float(row["sma50"]), 2) if pd.notna(row["sma50"]) else None,
+            "s200": round(float(row["sma200d"]), 2) if pd.notna(row["sma200d"]) else None,
+        })
+
+    # Уровни поддержки на недельном графике (минимумы за 6, 16 и 52 недели)
+    recent_6 = round(float(w["Low"].tail(6).min()), 2)
+    recent_16 = round(float(w["Low"].tail(16).min()), 2)
+    recent_52 = round(float(w["Low"].tail(52).min()), 2)
+    res_16 = round(float(w["High"].tail(16).max()), 2)
+
+    return {
+        "candles": candles,
+        "sup1": recent_6,
+        "sup2": recent_16,
+        "sup52": recent_52,
+        "res1": res_16,
     }
 
 
@@ -250,13 +293,13 @@ def breadth(rows):
         "SMA200 Above/Below": pair("above200"),
         "SMA 50x200 Above/Below": pair("sma50_200"),
     }
-    keys = [k for k in b if k != "New 52-High/Low"]          # 10 показателей
+    keys = [k for k in b if k != "New 52-High/Low"]
     bulls = sum(1 for k in keys if b[k][0] > b[k][1])
-    score = bulls - (len(keys) - bulls)                       # от -10 до +10
+    score = bulls - (len(keys) - bulls)
     b["Status"] = [bulls, len(keys) - bulls]
     tci_plus = sum(r["tci_d"] == 1 for r in rows)
     tci_minus = sum(r["tci_d"] == -1 for r in rows)
-    tci_pos = (tci_plus - tci_minus) / len(rows) / 2 + 0.5     # 0 = все TCI-, 1 = все TCI+
+    tci_pos = (tci_plus - tci_minus) / len(rows) / 2 + 0.5
     pos_avg = float(np.mean([r["pos52"] for r in rows]))
     return b, score, tci_pos, pos_avg, [tci_plus, len(rows) - tci_plus - tci_minus, tci_minus]
 
@@ -271,8 +314,8 @@ def rank_table(rows, key):
                    for s, p in now.items()], key=lambda x: x["pos"])
 
 
-def pick_ideas(sp500_rows, rank_tci, limit=15):
-    """Отбирает акции в устойчивом аптренде с бычьим сигналом и сортирует по силе сектора."""
+def pick_ideas(sp500_rows, raw_data, rank_tci, limit=15):
+    """Отбирает акции в устойчивом аптренде с бычьим сигналом и прикрепляет недельный график."""
     sec_pos = {r["symbol"]: r["pos"] for r in rank_tci}
     candidates = []
     for r in sp500_rows:
@@ -286,6 +329,7 @@ def pick_ideas(sp500_rows, rank_tci, limit=15):
     candidates.sort(key=lambda x: (x[0], x[1]))
     ideas = []
     for s_rank, _, r in candidates[:limit]:
+        chart = build_weekly_chart_data(raw_data[r["symbol"]], bars=95)
         ideas.append({
             "symbol": r["symbol"],
             "sector": r["sector"] or "-",
@@ -293,10 +337,19 @@ def pick_ideas(sp500_rows, rank_tci, limit=15):
             "price": r["price"],
             "chg_d": r["chg_d"],
             "tci_d": r["tci_d"],
+            "tci_w": r["tci_w"],
             "atr": r["atr"],
             "entry": r["entry"],
             "stop": r["stop"],
             "target": r["target"],
+            "ema5_20": r["ema5_20"],
+            "ema20_50": r["ema20_50"],
+            "sma20_100": r["sma20_100"],
+            "sma50_200": r["sma50_200"],
+            "ma_vals": r["ma_vals"],
+            "hi52": r["hi52"],
+            "lo52": r["lo52"],
+            "chart": chart,
         })
     return ideas
 
@@ -319,7 +372,7 @@ def main():
             watch.append(item)
     sp500_rows = [rows[t] for t in sp500_tickers if t in rows]
     b, score, tci_pos, pos_avg, tci_counts = breadth(sp500_rows)
-    ideas = pick_ideas(sp500_rows, rank_tci, limit=15)
+    ideas = pick_ideas(sp500_rows, data, rank_tci, limit=15)
     for r in watch:
         r.pop("tci_hist", None); r.pop("pos52_hist", None)
     for r in rows.values():
