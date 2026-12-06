@@ -37,7 +37,10 @@
   .ins-list{margin:0;padding-left:18px}
   .ins-list li{margin-bottom:6px}
   .ins-list li:last-child{margin-bottom:0}
-  .ins-tip{margin-top:10px;padding:8px 10px;background:#f8fafc;border-left:3px solid #1a73e8;border-radius:0 4px 4px 0;font-size:12.5px;color:#222}
+  .sub-list{margin:4px 0 2px;padding-left:16px;font-size:12.5px;color:#374151}
+  .sub-list li{margin-bottom:3px}
+  .ins-tip{margin-top:10px;padding:9px 12px;background:#f8fafc;border-left:3px solid #1a73e8;border-radius:0 4px 4px 0;font-size:12.5px;color:#1f2937}
+  .ins-tip.warn{background:#fef2f2;border-left-color:#e5534b}
   .calc{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:13px}
   .calc label{display:flex;align-items:center;gap:6px;color:#444}
   .calc input{width:95px;padding:4px 8px;border:1px solid #ccc;border-radius:4px;font-size:13px}
@@ -153,66 +156,96 @@ function drawWatch(){
 
 function drawWatchAnalysis(){
   const wMap = Object.fromEntries((D.watch || []).map(r => [r.symbol, r]));
-  const spy = wMap.SPY, qqq = wMap.QQQ, iwm = wMap.IWM, dia = wMap.DIA;
+  const spy = wMap.SPY, qqq = wMap.QQQ, iwm = wMap.IWM;
+  const uup = wMap.UUP, tlt = wMap.TLT, gld = wMap.GLD, uso = wMap.USO;
   if(!spy || !qqq || !iwm) return;
 
   // 1. Сравнение индексов США
   let idxLine = '';
   if(qqq.chg_d < -1 && iwm.chg_d > qqq.chg_d + 1){
-    idxLine = `<b>Расхождение индексов:</b> тяжеловесные технологии <b>QQQ</b> (${fmtPctPlain(qqq.chg_d)}) и <b>SPY</b> (${fmtPctPlain(spy.chg_d)}) находятся под давлением, тогда как компании малой капитализации <b>IWM</b> (${fmtPctPlain(iwm.chg_d)}, за неделю ${fmtPctPlain(iwm.week)}, <code>tci.d = ↑</code>) выглядят заметно устойчивее — деньги перетекают из мега-капов в более широкий рынок.`;
+    idxLine = `<b>Расхождение индексов:</b> тяжеловесные технологии <b>QQQ</b> (${fmtPctPlain(qqq.chg_d)}) и <b>SPY</b> (${fmtPctPlain(spy.chg_d)}) корректируются, тогда как компании малой капитализации <b>IWM</b> (${fmtPctPlain(iwm.chg_d)}, за неделю ${fmtPctPlain(iwm.week)}, <code>tci.d = ↑</code>) держатся заметно крепче — капитал перетекает из перегретых мега-капов в более широкий рынок.`;
   } else if(spy.chg_d > 0 && qqq.chg_d > 0 && iwm.chg_d > 0){
-    idxLine = `<b>Синхронный рост индексов:</b> <b>SPY</b> (${fmtPctPlain(spy.chg_d)}), <b>QQQ</b> (${fmtPctPlain(qqq.chg_d)}) и <b>IWM</b> (${fmtPctPlain(iwm.chg_d)}) растут единым фронтом, поддерживая аппетит к риску.`;
+    idxLine = `<b>Синхронный рост индексов:</b> <b>SPY</b> (${fmtPctPlain(spy.chg_d)}), <b>QQQ</b> (${fmtPctPlain(qqq.chg_d)}) и <b>IWM</b> (${fmtPctPlain(iwm.chg_d)}) растут единым фронтом, подтверждая широкий аппетит к риску.`;
   } else if(spy.chg_d < 0 && qqq.chg_d < 0 && iwm.chg_d < 0){
-    idxLine = `<b>Коррекция по всем индексам:</b> <b>SPY</b> (${fmtPctPlain(spy.chg_d)}), <b>QQQ</b> (${fmtPctPlain(qqq.chg_d)}) и <b>IWM</b> (${fmtPctPlain(iwm.chg_d)}) закрылись в минусе; на месячном горизонте <b>SPY</b> (${fmtPctPlain(spy.month)}) остаётся в фазе консолидации.`;
+    idxLine = `<b>Снижение по всем индексам:</b> <b>SPY</b> (${fmtPctPlain(spy.chg_d)}), <b>QQQ</b> (${fmtPctPlain(qqq.chg_d)}) и <b>IWM</b> (${fmtPctPlain(iwm.chg_d)}) закрылись в минусе; на месячном горизонте <b>SPY</b> (${fmtPctPlain(spy.month)}) остаётся в фазе консолидации.`;
   } else {
     idxLine = `<b>Смешанная динамика индексов:</b> <b>SPY</b> ${fmtPctPlain(spy.chg_d)} (${fmtPctPlain(spy.month)} за мес.), <b>QQQ</b> ${fmtPctPlain(qqq.chg_d)}, <b>IWM</b> ${fmtPctPlain(iwm.chg_d)}.`;
   }
 
-  // 2. Макро-активы и аномальные объёмы
-  const macroSyms = ['UUP', 'TLT', 'GLD', 'USO'];
-  const strongMacro = macroSyms.map(s => wMap[s]).filter(r => r && (r.trend_d === 'sun' || (r.rvol || 1) >= 1.2));
-  let macroLine = '';
-  if(strongMacro.length){
-    const parts = strongMacro.map(r => {
-      const notes = [];
-      if(r.trend_d === 'sun' && r.trend_w === 'sun') notes.push('устойчивый аптренд ☀️☀️');
-      if((r.rvol || 1) >= 1.2) notes.push(`повышенный объём RVOL ${r.rvol.toFixed(2)}x`);
-      if(r.tci_d === 1) notes.push('TCI+');
-      return `<b>${r.symbol}</b> (${r.name}, ${fmtPctPlain(r.chg_d)} за день, ${fmtPctPlain(r.week)} за нед. — ${notes.join(', ')})`;
-    });
-    macroLine = `<b>Макро-активы и объёмы:</b> выделяются ${parts.join('; ')}.`;
-  } else {
-    const uup = wMap.UUP, gld = wMap.GLD;
-    macroLine = `<b>Макро-фон спокойный:</b> доллар <b>UUP</b> (${fmtPctPlain(uup ? uup.week : 0)} за нед.) и золото <b>GLD</b> (${fmtPctPlain(gld ? gld.week : 0)} за нед.) торгуются без аномальных всплесков объёма.`;
+  // 2. Развёрнутый разбор макро-активов (UUP, TLT, GLD, USO)
+  const macroItems = [];
+  if(uup){
+    const volTag = (uup.rvol || 1) >= 1.2 ? `, всплеск объёма RVOL <b>${uup.rvol.toFixed(2)}x</b>` : '';
+    const uupMeaning = (uup.trend_d === 'sun' || uup.month > 1.5)
+      ? 'сильный доллар сжимает ликвидность, уменьшает зарубежную выручку экспортёров (<b>XLK</b>, <b>XLI</b>) и давит на сырьё.'
+      : (uup.trend_d === 'rain' || uup.month < -1.5)
+        ? 'ослабление доллара удешевляет кредит и создаёт попутный ветер для акций, золота и сырья.'
+        : 'доллар торгуется в нейтральном диапазоне без жёсткого давления на рынок.';
+    macroItems.push(`<li><b>UUP (Доллар США — ${fmtPctPlain(uup.chg_d)} за день, ${fmtPctPlain(uup.month)} за мес., тренд ${icon(uup.trend_d)}${icon(uup.trend_w)}${volTag}):</b> ${uupMeaning}</li>`);
+  }
+  if(tlt){
+    const tltMeaning = (tlt.trend_d === 'sun' && tlt.week > 0)
+      ? (spy.chg_d < -0.5
+          ? 'облигации растут на фоне падения акций — инвесторы уходят в защитный госдолг и ждут смягчения ставок ФРС.'
+          : 'рост облигаций означает снижение рыночных ставок — это поддерживает акции роста (<b>XLK</b>) и недвижимость (<b>XLRE</b>).')
+      : (tlt.month < -1 || tlt.trend_d === 'rain')
+        ? 'снижение <b>TLT</b> указывает на высокие доходности гособлигаций, что сдерживает мультипликаторы дорогих акций роста.'
+        : 'длинные ставки стабильны и не создают резкого шока для оценки акций.';
+    macroItems.push(`<li><b>TLT (Гособлигации 20+ лет — ${fmtPctPlain(tlt.chg_d)} за день, ${fmtPctPlain(tlt.month)} за мес., тренд ${icon(tlt.trend_d)}${icon(tlt.trend_w)}):</b> ${tltMeaning}</li>`);
+  }
+  if(gld){
+    const volTag = (gld.rvol || 1) >= 1.2 ? `, повышенный объём RVOL <b>${gld.rvol.toFixed(2)}x</b>` : '';
+    const gldMeaning = (gld.chg_d > 0.5 && uup && uup.trend_d === 'sun')
+      ? 'золото растёт вопреки сильному доллару — крупные игроки активно хеджируют геополитические и рыночные риски.'
+      : (gld.trend_d === 'sun' || gld.week > 1.5)
+        ? 'устойчивый спрос на защитный актив и страхование от инфляции.'
+        : 'давление со стороны доллара и реальных ставок сдерживает котировки золота.';
+    macroItems.push(`<li><b>GLD (Золото — ${fmtPctPlain(gld.chg_d)} за день, ${fmtPctPlain(gld.week)} за нед.${volTag}):</b> ${gldMeaning}</li>`);
+  }
+  if(uso){
+    const usoMeaning = (uso.week > 2 && uso.month > 2)
+      ? 'уверенный рост нефти поддерживает энергетику (<b>XLE</b>), но при ускорении может усилить инфляционное давление.'
+      : (uso.month < -2)
+        ? 'снижение нефти ослабляет инфляционное давление, но сигнализирует об охлаждении глобального спроса.'
+        : `нефть (${fmtPctPlain(uso.week)} за нед.) остаётся в боковике, поддерживая стабильность в секторе <b>XLE</b> без инфляционного шока.`;
+    macroItems.push(`<li><b>USO (Нефть WTI — ${fmtPctPlain(uso.chg_d)} за день, ${fmtPctPlain(uso.month)} за мес.):</b> ${usoMeaning}</li>`);
   }
 
-  // 3. Отрасли с полным подтверждением тренда
-  const sunSectors = (D.watch || []).filter(r => r.symbol.startsWith('XL') && r.trend_d === 'sun' && r.trend_w === 'sun');
-  const activeSun = sunSectors.filter(r => r.tci_d >= 0);
-  const weakSun = sunSectors.filter(r => r.tci_d < 0);
-  let secLine = `<b>Тренды отраслей:</b> двойное «солнышко» (☀️☀️) удерживают ${sunSectors.length} из 11 секторов`;
-  if(activeSun.length) secLine += ` — из них живой импульс сохраняют <b>${activeSun.map(r => r.symbol).join(', ')}</b>`;
-  if(weakSun.length) secLine += ` (в <b>${weakSun.map(r => r.symbol).join(', ')}</b> импульс <code>tci.d</code> уже развернулся вниз)`;
-  secLine += '.';
+  // 3. Отрасли и конкретные места для покупок
+  const sectors = (D.watch || []).filter(r => r.symbol.startsWith('XL'));
+  const sunSectors = sectors.filter(r => r.trend_d === 'sun' && r.trend_w === 'sun');
+  const topTciSectors = (D.rank_tci || []).slice(0, 3).map(r => r.symbol);
+  const weakTciSectors = (D.rank_tci || []).slice(-2).map(r => r.symbol);
 
-  // 4. Практический совет
-  let tip = '';
-  if(qqq.chg_d < -1 && iwm.tci_d === 1){
-    tip = `не спешите выкупать просадку в перегретых техгигантах (<b>QQQ</b>, <b>XLK</b>), пока <code>ema5 &lt; ema20</code>; фокус лучше сместить на акции из сильных секторов и бумаг средней/малой капитализации.`;
-  } else if(spy.ema5_20 && spy.tci_d === 1){
-    tip = `краткосрочный тренд по <b>SPY</b> и <b>QQQ</b> направлен вверх — можно работать от покупок в лидирующих отраслях (<b>${activeSun.slice(0,3).map(r=>r.symbol).join(', ') || 'топ TCI'}</b>).`;
+  let secLine = `<b>Отраслевой срез:</b> устойчивый тренд (☀️☀️) сохраняют ${sunSectors.length} из 11 секторов`;
+  if(sunSectors.length) secLine += ` (${sunSectors.map(r => `<b>${r.symbol}</b>`).join(', ')})`;
+  secLine += `; по свежему импульсу TCI лидируют <b>${topTciSectors.join(', ')}</b>, а под наибольшим давлением находятся <b>${weakTciSectors.join(', ')}</b>.`;
+
+  // 4. Улучшенный практический совет: кэш или где покупать акции
+  const buyTargets = topTciSectors.map(s => wMap[s] ? `<b>${s}</b> (${wMap[s].name})` : `<b>${s}</b>`).join(', ');
+  const avoidTargets = weakTciSectors.map(s => wMap[s] ? `<b>${s}</b> (${wMap[s].name})` : `<b>${s}</b>`).join(', ');
+
+  let tipHtml = '';
+  let tipCls = 'ins-tip';
+  if(D.score < 0 && !spy.ema5_20){
+    tipCls = 'ins-tip warn';
+    tipHtml = `<b>Практический совет (режим защиты — кэш в приоритете):</b> ширина рынка отрицательная (${D.score.toFixed(1)}), а <b>SPY</b> под давлением. Новые покупки лучше поставить на паузу, сократить позиции в слабых бумагах и держать повышенную долю <b>в кэше</b> (либо в защитных <b>TLT</b> / <b>GLD</b>), пока ширина рынка не вернётся выше нуля.`;
+  } else if(D.score > 0 && (qqq.chg_d < -1 || (uup && uup.trend_d === 'sun'))){
+    tipHtml = `<b>Практический совет (в кэш уходить рано — точечные покупки):</b> продавать всё и сидеть в кэше сейчас <b>не нужно</b> — ширина рынка S&amp;P 500 остаётся бычьей (<b>+${D.score.toFixed(1)}</b>), снижаются в основном перегретые техгиганты (<b>QQQ</b>) из-за сильного доллара (<b>UUP</b>).<br>• <b>Где покупать:</b> фокусируйтесь на акциях из секторов-лидеров импульса — ${buyTargets}, где меньше зависимость от экспорта и ставок. Входите только по отложенным ордерам на пробой (<code>Entry</code>) при подтверждении объёмом (<code>RVOL &gt; 1.2x</code>).<br>• <b>Чего избегать:</b> не выкупайте падение в слабых секторах (${avoidTargets}) и держите 20–30% резерва в кэше до разворота <b>SPY</b> выше <code>ema20</code>.`;
   } else {
-    tip = `по <b>SPY</b> краткосрочные средние (<code>ema5/ema20</code>) ещё не подтвердили разворот вверх — входите только по отложенным ордерам на пробой и следите за силой доллара (<b>UUP</b>).`;
+    tipHtml = `<b>Практический совет (работа от покупок):</b> широкий рынок (<b>+${D.score.toFixed(1)}</b>) и индексы поддерживают восходящий тренд — кэш можно держать минимальным (10–15%).<br>• <b>Где покупать:</b> в первую очередь выбирайте пробойные фигуры (VCP, Чашка с ручкой, Восходящий треугольник) в секторах ${buyTargets} с <code>RVOL &gt; 1.2x</code>.<br>• <b>Чего избегать:</b> не открывайте позиции в отстающих отраслях (${avoidTargets}).`;
   }
 
   $('watchAnalysis').innerHTML = `
-    <div class="summary-title">Выводы по таблице индексов и активов:</div>
+    <div class="summary-title">Выводы по таблице индексов и макро-активов:</div>
     <ul class="ins-list">
       <li>${idxLine}</li>
-      <li>${macroLine}</li>
+      <li><b>Макро-фундамент (доллар, ставки, золото и нефть):</b>
+        <ul class="sub-list">${macroItems.join('')}</ul>
+      </li>
       <li>${secLine}</li>
     </ul>
-    <div class="ins-tip"><b>Практический совет:</b> ${tip}</div>
+    <div class="${tipCls}">${tipHtml}</div>
   `;
 }
 
@@ -242,7 +275,7 @@ function drawBreadthAnalysis(){
   const spy = (D.watch || []).find(r => r.symbol === 'SPY');
   let regimeLine = '';
   if(D.score >= 6){
-    regimeLine = `<b>Широкое участие покупателей (${D.score > 0 ? '+' : ''}${D.score.toFixed(1)} из +10):</b> в зелёной зоне находятся ${b['Status'][0]} из 10 индикаторов. В последнюю сессию выросли <b>${advDec[0]}</b> акций S&P 500 против <b>${advDec[1]}</b> упавших, а новых годовых максимумов в ${(hiLo[0] / Math.max(1, hiLo[1])).toFixed(0)} раз больше, чем минимумов (<b>${hiLo[0]}</b> против <b>${hiLo[1]}</b>).`;
+    regimeLine = `<b>Широкое участие покупателей (${D.score > 0 ? '+' : ''}${D.score.toFixed(1)} из +10):</b> в зелёной зоне находятся ${b['Status'][0]} из 10 индикаторов. В последнюю сессию выросли <b>${advDec[0]}</b> акций S&amp;P 500 против <b>${advDec[1]}</b> упавших, а новых годовых максимумов в ${(hiLo[0] / Math.max(1, hiLo[1])).toFixed(0)} раз больше, чем минимумов (<b>${hiLo[0]}</b> против <b>${hiLo[1]}</b>).`;
   } else if(D.score > 0){
     regimeLine = `<b>Умеренно бычий рынок (${D.score > 0 ? '+' : ''}${D.score.toFixed(1)}):</b> положительный перевес сохраняют ${b['Status'][0]} из 10 индикаторов (растущих акций <b>${advDec[0]}</b> против <b>${advDec[1]}</b>), но рынок движется избирательно.`;
   } else {
@@ -251,7 +284,7 @@ function drawBreadthAnalysis(){
 
   let divLine = '';
   if(D.score >= 6 && spy && spy.chg_d < -0.5){
-    divLine = `<b>Бычья дивергенция с индексом:</b> несмотря на снижение самого индекса <b>SPY</b> (${fmtPctPlain(spy.chg_d)}) из-за распродажи отдельных гигантов, большинство акций S&P 500 закрылось в плюсе — внутреннее здоровье рынка остаётся крепким.`;
+    divLine = `<b>Бычья дивергенция с индексом:</b> несмотря на снижение самого индекса <b>SPY</b> (${fmtPctPlain(spy.chg_d)}) из-за распродажи отдельных гигантов, большинство акций S&amp;P 500 закрылось в плюсе — внутреннее здоровье рынка остаётся крепким.`;
   } else {
     divLine = `<b>Глубина тренда и импульс:</b> выше 200-дневной средней торгуются <b>${pct200}%</b> акций (${sma200[0]} из ${total}), выше 50-дневной — <b>${pct50}%</b>. По осциллятору TCI в фазе чистого роста находятся <b>${tPlus}</b> бумаг, в нейтральной зоне — <b>${tNeu}</b>, в фазе снижения — <b>${tMinus}</b>.`;
   }
@@ -266,7 +299,7 @@ function drawBreadthAnalysis(){
   }
 
   $('breadthAnalysis').innerHTML = `
-    <div class="summary-title">Что говорит ширина рынка S&P 500:</div>
+    <div class="summary-title">Что говорит ширина рынка S&amp;P 500:</div>
     <ul class="ins-list">
       <li>${regimeLine}</li>
       <li>${divLine}</li>
