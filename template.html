@@ -13,7 +13,8 @@ HTML
   table{border-collapse:collapse;width:100%;font-size:13px}
   th{font-weight:600;font-size:11px;color:#555;cursor:pointer;user-select:none;padding:6px;border-bottom:2px solid #ddd;white-space:nowrap}
   th:hover{color:#000} td{padding:6px;border-bottom:1px solid #eee;text-align:center}
-  td.sym{color:#1a73e8;text-align:left;font-weight:500}
+  td.sym{color:#1a73e8;text-align:left;font-weight:500;white-space:nowrap}
+  .desc{display:block;font-size:11px;color:#777;font-weight:400}
   .ar{display:inline-block;width:22px;height:22px;border-radius:50%;color:#fff;line-height:22px;font-weight:700}
   .up{background:#2e9e5b}.dn{background:#e5534b}.gr{background:#666}
   .pos{color:#2e9e5b}.neg{color:#e5534b}.small{font-size:10px;display:block}
@@ -64,7 +65,8 @@ const tciIcon = v => v>0?'<span class="ar up" title="TCI+">↑</span>':v<0?'<spa
 const icon = t => ({sun:'☀️',cloud:'☁️',rain:'🌧️'})[t];
 const pct = v => `<span class="${v>=0?'pos':'neg'}">${v>=0?'+':''}${v.toFixed(2)}%</span>`;
 const cols = [
-  ['symbol','symbol',r=>r.symbol,'sym'],
+  ['symbol','symbol',r=>`${r.symbol}${r.name?`<span class="desc">${r.name}</span>`:''}`,'sym'],
+  ['sec_rank','ранг<br>TCI',r=>r.sec_rank<99?`<span class="badge">#${r.sec_rank}</span>`:'-'],
   ['price','price',r=>`<span class="small ${r.chg_d>=0?'pos':'neg'}">${r.chg_d>=0?'+':''}${r.chg_d}%</span>${r.price}`],
   ['volume','volume',r=>fmtVol(r.volume)],
   ['ema5_20','ema5<br>ema20',r=>arrow(r.ema5_20)],
@@ -140,9 +142,6 @@ $('score').textContent=`(${D.score>0?'+':''}${D.score.toFixed(1)})`;
 $('cap').addEventListener('input', drawIdeas);
 $('risk').addEventListener('input', drawIdeas);
 drawWatch(); drawBreadth(); rank('rtci',D.rank_tci); rank('r52',D.rank_52); drawIdeas();
-</script>
-</body>
-</html>
 </script>
 </body>
 </html>
