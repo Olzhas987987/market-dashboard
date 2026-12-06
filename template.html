@@ -1,3 +1,4 @@
+HTML
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -26,6 +27,10 @@
          background:linear-gradient(90deg,#ee5f56 0 45%,#777 45% 55%,#ccc 55% 65%,#2e9e5b 65%)}
   .range span{position:absolute;top:1px}.mk{position:absolute;top:-3px;width:3px;height:22px;background:#111}
   .rk{display:flex;gap:30px;flex-wrap:wrap}.rk table{width:auto;min-width:270px}
+  .calc{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:13px}
+  .calc label{display:flex;align-items:center;gap:6px;color:#444}
+  .calc input{width:95px;padding:4px 8px;border:1px solid #ccc;border-radius:4px;font-size:13px}
+  .badge{background:#eef3fc;color:#1a73e8;padding:2px 6px;border-radius:4px;font-weight:600;font-size:11px}
   .note{font-size:12px;color:#777;margin-top:30px}
 </style>
 </head>
@@ -38,8 +43,17 @@
     <div><h2>Рейтинг TCI Range</h2><div class="card"><table id="rtci"></table></div></div>
     <div><h2>52-High/Low Range</h2><div class="card"><table id="r52"></table></div></div>
   </div>
+  <h2>Идеи на покупку (S&amp;P 500 — тренд + импульс)</h2>
+  <div class="card">
+    <div class="calc">
+      <label>Депозит ($): <input type="number" id="cap" value="10000" min="100" step="500"></label>
+      <label>Риск на сделку (%): <input type="number" id="risk" value="1.0" min="0.1" max="10" step="0.1"></label>
+      <span id="regime_hint" style="color:#666"></span>
+    </div>
+    <table id="ideas"></table>
+  </div>
   <p class="note">TCI (Triple Cross Indicator): ↑ TCI+ — гистограмма MACD &gt; 0, RSI(13) &gt; RSI(65), PPO(12,26) &gt; PPO(55,80);
-  ↓ TCI− — все три наоборот; • — нет сигнала. Данные: Yahoo Finance. Не является инвестиционной рекомендацией.</p>
+  ↓ TCI− — все три наоборот; • — нет сигнала. Уровни сделок: Вход = High + 0.05×ATR(14), Стоп = Вход − 1.5×ATR, Цель = Вход + 3.0×ATR (R/R 2:1). Данные: Yahoo Finance. Не является инвестиционной рекомендацией.</p>
 </div>
 <script>
 const D = /*__DATA__*/null;
@@ -86,11 +100,49 @@ function drawBreadth(){
 const sgn=v=>v===0?'-':(v>0?'+':'')+v;
 function rank(id,data){$(id).innerHTML='<tr><th>symbol</th><th>pos</th><th>day</th><th>week</th><th>month</th></tr>'+
   data.map(r=>`<tr><td class="sym">${r.symbol}</td><td>${r.pos}</td><td>${sgn(r.day)}</td><td>${sgn(r.week)}</td><td>${sgn(r.month)}</td></tr>`).join('')}
+
+function drawIdeas(){
+  const cap = parseFloat($('cap').value) || 0;
+  const riskPct = parseFloat($('risk').value) || 0;
+  const riskUsd = cap * (riskPct / 100);
+  $('regime_hint').textContent = D.score > 0
+    ? `Рынок бычий: риск на 1 сделку = $${riskUsd.toFixed(0)}`
+    : `Внимание: рынок ${D.status} (${D.score}), рекомендуется снизить риск вдвое ($${(riskUsd/2).toFixed(0)})`;
+  const list = D.ideas || [];
+  if(!list.length){
+    $('ideas').innerHTML = '<tr><td>Подходящих сигналов по заданным фильтрам сейчас нет.</td></tr>';
+    return;
+  }
+  $('ideas').innerHTML = '<tr><th>тикер</th><th>сектор (ранг)</th><th>цена</th><th>tci.d</th><th>ATR(14)</th><th>купить (Entry)</th><th>стоп (Stop)</th><th>продать (Target)</th><th>кол-во акций</th><th>сумма ($)</th></tr>' +
+    list.map(r => {
+      const perShareRisk = r.entry - r.stop;
+      const shares = perShareRisk > 0 ? Math.floor(riskUsd / perShareRisk) : 0;
+      const posVal = (shares * r.entry).toFixed(0);
+      return `<tr>
+        <td class="sym">${r.symbol}</td>
+        <td><span class="badge">${r.sector}</span> #${r.sec_rank}</td>
+        <td><span class="small ${r.chg_d>=0?'pos':'neg'}">${r.chg_d>=0?'+':''}${r.chg_d}%</span>${r.price}</td>
+        <td>${tciIcon(r.tci_d)}</td>
+        <td>${r.atr}</td>
+        <td><b>${r.entry}</b></td>
+        <td class="neg">${r.stop}</td>
+        <td class="pos"><b>${r.target}</b></td>
+        <td><b>${shares} шт.</b></td>
+        <td>$${posVal}</td>
+      </tr>`;
+    }).join('');
+}
+
 $('asof').textContent=D.asof;
 $('status').textContent=D.status;
 $('status').className=D.score>0?'bull':D.score<0?'bear':'neu';
 $('score').textContent=`(${D.score>0?'+':''}${D.score.toFixed(1)})`;
-drawWatch(); drawBreadth(); rank('rtci',D.rank_tci); rank('r52',D.rank_52);
+$('cap').addEventListener('input', drawIdeas);
+$('risk').addEventListener('input', drawIdeas);
+drawWatch(); drawBreadth(); rank('rtci',D.rank_tci); rank('r52',D.rank_52); drawIdeas();
+</script>
+</body>
+</html>
 </script>
 </body>
 </html>
