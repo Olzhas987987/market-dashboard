@@ -1,5 +1,5 @@
 """
-Market Dashboard: сигналы EMA/SMA, TCI (Triple Cross Indicator), тренд, объёмы, статус рынка и фигуры ТА.
+Market Dashboard: сигналы EMA/SMA, TCI (Triple Cross Indicator), SCTR, тренд, объёмы и фигуры ТА.
 
 Запуск:
     pip install yfinance pandas numpy
@@ -158,6 +158,32 @@ def cmf(df, n=20):
     return mf_vol.rolling(n).sum() / vol_sum
 
 
+def sctr_raw_score(close):
+    """Сырой балл StockCharts Technical Rank (SCTR):
+       - Долгосрочные (60%): % от EMA(200) [30%] + ROC(125) [30%]
+       - Среднесрочные (30%): % от EMA(50) [15%] + ROC(20) [15%]
+       - Краткосрочные (10%): RSI(14) [5%] + 3-дн. наклон гистограммы PPO(12,26,9) [5%]
+    """
+    ema200 = close.ewm(span=200, adjust=False).mean().iloc[-1]
+    ema50 = close.ewm(span=50, adjust=False).mean().iloc[-1]
+    cur = float(close.iloc[-1])
+
+    lt_ema = ((cur - ema200) / ema200) * 100 if ema200 > 0 else 0.0
+    lt_roc = ((cur / float(close.iloc[-126])) - 1) * 100 if len(close) > 126 else 0.0
+    mt_ema = ((cur - ema50) / ema50) * 100 if ema50 > 0 else 0.0
+    mt_roc = ((cur / float(close.iloc[-21])) - 1) * 100 if len(close) > 21 else 0.0
+
+    rsi14_val = rsi(close, 14).iloc[-1]
+    st_rsi = float(rsi14_val) if pd.notna(rsi14_val) else 50.0
+
+    ppo_line = ppo(close, 12, 26)
+    ppo_hist = ppo_line - ppo_line.ewm(span=9, adjust=False).mean()
+    ppo_slope = (float(ppo_hist.iloc[-1]) - float(ppo_hist.iloc[-4])) / 3.0 if len(ppo_hist) > 4 else 0.0
+    st_ppo = float(np.clip(50.0 + ppo_slope * 25.0, 0.0, 100.0))
+
+    return 0.30 * lt_ema + 0.30 * lt_roc + 0.15 * mt_ema + 0.15 * mt_roc + 0.05 * st_rsi + 0.05 * st_ppo
+
+
 def tci(df):
     c = df["Close"]
     _, _, hist = macd(c)
@@ -194,7 +220,7 @@ def detect_patterns(df):
     vol_dry = vol[-5:].mean() < vol[-30:-5].mean() * 0.92
     near_high = cur >= high[-30:].max() * 0.955
     if (w1_rng > w2_rng * 1.15) and (w2_rng > w3_rng * 1.1) and (w3_rng < 0.065) and near_high and vol_dry:
-        patterns.append({"code": "VCP", "name": "Сжатие волатильности (VCP)"})
+        patterns.append({"code": "VCP", "short": "VCP", "name": "Сжатие волатильности (VCP)"})
 
     # 2. Cup & Handle (Чашка с ручкой)
     win = df.iloc[-130:]
@@ -214,7 +240,7 @@ def detect_patterns(df):
             rim_match = abs(left_rim - right_rim) / left_rim <= 0.045
             handle_vol_low = v_arr[-10:].mean() < v_arr[left_peak_idx:bottom_idx + 1].mean()
             if (0.12 <= depth <= 0.35) and rim_match and (0.02 <= handle_depth <= 0.12) and (cur >= right_rim * 0.94) and handle_vol_low:
-                patterns.append({"code": "Cup&Handle", "name": "Чашка с ручкой"})
+                patterns.append({"code": "Cup&Handle", "short": "Чашка", "name": "Чашка с ручкой"})
 
     # 3. Double Bottom (Двойное дно W)
     sub = df.iloc[-90:]
@@ -228,7 +254,7 @@ def detect_patterns(df):
         lows_similar = abs(l1 - l2) / min(l1, l2) <= 0.04
         w_height = (neckline - min(l1, l2)) / neckline
         if lows_similar and (w_height >= 0.08) and (neckline * 0.94 <= cur <= neckline * 1.04):
-            patterns.append({"code": "DoubleBottom", "name": "Двойное дно (W)"})
+            patterns.append({"code": "DoubleBottom", "short": "Дв. дно", "name": "Двойное дно (W)"})
 
     # 4. Ascending Triangle (Восходящий треугольник)
     t_sub = df.iloc[-60:]
@@ -237,7 +263,7 @@ def detect_patterns(df):
     touches = int(np.sum(th >= res_lvl * 0.985))
     l_part1, l_part2, l_part3 = tl[:20].min(), tl[20:40].min(), tl[40:].min()
     if (touches >= 3) and (l_part3 > l_part2 > l_part1) and (cur >= res_lvl * 0.965):
-        patterns.append({"code": "AscTriangle", "name": "Восходящий треугольник"})
+        patterns.append({"code": "AscTriangle", "short": "Треуг-к", "name": "Восходящий треугольник"})
 
     return patterns
 
@@ -288,6 +314,8 @@ def analyse(t, df, sector=""):
         "rvol": rvol,
         "dollar_vol": dollar_vol_m,
         "cmf": cmf20,
+        "sctr_raw": sctr_raw_score(c),
+        "sctr": 50.0,
         "atr": round(atr14, 2),
         "entry": entry,
         "stop": stop,
@@ -323,6 +351,16 @@ def analyse(t, df, sector=""):
         "pos52_hist": pos52.fillna(-1).tolist(),
         "pos52": float(pos52.iloc[-1]) if pd.notna(pos52.iloc[-1]) else 0.5,
     }
+
+
+def assign_sctr_percentiles(sp500_rows):
+    """Присваивает каждой акции S&P 500 процентильный рейтинг SCTR от 0.0 до 99.9."""
+    if not sp500_rows:
+        return
+    ordered = sorted(sp500_rows, key=lambda r: r["sctr_raw"])
+    n = len(ordered)
+    for idx, r in enumerate(ordered):
+        r["sctr"] = round((idx / max(1, n - 1)) * 99.9, 1)
 
 
 def build_weekly_chart_data(df, bars=95):
@@ -361,6 +399,41 @@ def build_weekly_chart_data(df, bars=95):
         "sup52": recent_52,
         "res1": res_16,
     }
+
+
+def build_buy_reason(r, s_rank, pats):
+    """Формирует краткое пояснение, почему акция отобрана для покупки."""
+    parts = []
+    if s_rank <= 3:
+        parts.append(f"сектор-лидер #{s_rank} ({r['sector']})")
+    if r["sctr"] >= 80:
+        parts.append(f"высокий SCTR {r['sctr']}")
+    elif r["sctr"] >= 65:
+        parts.append(f"SCTR {r['sctr']}")
+
+    pat_codes = {p["code"] for p in pats}
+    if "Cup&Handle" in pat_codes:
+        parts.append("база «Чашка с ручкой»")
+    elif "VCP" in pat_codes:
+        parts.append("сжатие VCP перед выходом")
+    elif "DoubleBottom" in pat_codes:
+        parts.append("разворотное «Двойное дно»")
+    elif "AscTriangle" in pat_codes:
+        parts.append("поджатие к сопротивлению")
+
+    if r["tci_d"] == 1 and r["tci_w"] == 1:
+        parts.append("двойной импульс TCI+ (Д/Н)")
+    elif r["tci_d"] == 1:
+        parts.append("свежий сигнал TCI+")
+
+    if r["rvol"] >= 1.15:
+        parts.append(f"рост объёма {r['rvol']:.2f}x")
+    elif r["cmf"] >= 0.12:
+        parts.append(f"накопление CMF +{r['cmf']:.2f}")
+
+    if not parts:
+        parts.append("устойчивый аптренд выше SMA50/200")
+    return ", ".join(parts[:4]).capitalize() + "."
 
 
 # ---------------- ШИРИНА РЫНКА ----------------
@@ -404,7 +477,7 @@ def rank_table(rows, key):
 
 
 def pick_ideas(sp500_rows, raw_data, rank_tci, limit=15):
-    """Отбирает акции в аптренде с бычьим сигналом, определяет фигуры ТА, объёмы и недельный график."""
+    """Отбирает акции в аптренде с бычьим сигналом, определяет SCTR, фигуры ТА и обоснование."""
     sec_pos = {r["symbol"]: r["pos"] for r in rank_tci}
     candidates = []
     for r in sp500_rows:
@@ -415,16 +488,18 @@ def pick_ideas(sp500_rows, raw_data, rank_tci, limit=15):
         if in_uptrend and has_signal:
             pats = detect_patterns(raw_data[r["symbol"]])
             s_rank = sec_pos.get(r["sector"], 99)
-            candidates.append((s_rank, -len(pats), -r["tci_score"], r, pats))
-    candidates.sort(key=lambda x: (x[0], x[1], x[2]))
+            candidates.append((s_rank, -len(pats), -r["sctr"], -r["tci_score"], r, pats))
+    candidates.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
     ideas = []
-    for s_rank, _, _, r, pats in candidates[:limit]:
+    for s_rank, _, _, _, r, pats in candidates[:limit]:
         chart = build_weekly_chart_data(raw_data[r["symbol"]], bars=95)
         ideas.append({
             "symbol": r["symbol"],
             "sector": r["sector"] or "-",
             "sec_rank": s_rank if s_rank < 99 else "-",
+            "sctr": r["sctr"],
             "patterns": pats,
+            "why": build_buy_reason(r, s_rank, pats),
             "price": r["price"],
             "chg_d": r["chg_d"],
             "rvol": r["rvol"],
@@ -455,6 +530,9 @@ def main():
     all_t = list(dict.fromkeys(WATCHLIST + sp500_tickers))
     data = load_demo(all_t) if demo else load_yahoo(all_t)
     rows = {t: analyse(t, df, sp500_map.get(t, "")) for t, df in data.items()}
+    sp500_rows = [rows[t] for t in sp500_tickers if t in rows]
+    assign_sctr_percentiles(sp500_rows)
+
     sectors = [rows[t] for t in WATCHLIST if t.startswith("XL") and t in rows]
     rank_tci, rank_52 = rank_table(sectors, "tci_hist"), rank_table(sectors, "pos52_hist")
     sec_pos = {r["symbol"]: r["pos"] for r in rank_tci}
@@ -464,13 +542,13 @@ def main():
             item = dict(rows[t])
             item["sec_rank"] = sec_pos.get(t, 99)
             watch.append(item)
-    sp500_rows = [rows[t] for t in sp500_tickers if t in rows]
+
     b, score, tci_pos, pos_avg, tci_counts = breadth(sp500_rows)
     ideas = pick_ideas(sp500_rows, data, rank_tci, limit=15)
     for r in watch:
-        r.pop("tci_hist", None); r.pop("pos52_hist", None)
+        r.pop("tci_hist", None); r.pop("pos52_hist", None); r.pop("sctr_raw", None)
     for r in rows.values():
-        r.pop("tci_hist", None); r.pop("pos52_hist", None)
+        r.pop("tci_hist", None); r.pop("pos52_hist", None); r.pop("sctr_raw", None)
     asof = max(df.index[-1] for df in data.values()).strftime("%d.%m.%y")
     status = "бычий" if score > 0 else "медвежий" if score < 0 else "нейтральный"
     payload = json.dumps({"watch": watch, "breadth": b, "score": score, "status": status,
