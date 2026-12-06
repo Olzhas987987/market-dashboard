@@ -1,5 +1,5 @@
 """
-Market Dashboard: сигналы EMA/SMA, TCI (Triple Cross Indicator), тренд, статус рынка и торговые уровни.
+Market Dashboard: сигналы EMA/SMA, TCI (Triple Cross Indicator), тренд, статус рынка, торговые уровни и фигуры ТА.
 
 Запуск:
     pip install yfinance pandas numpy
@@ -166,6 +166,81 @@ def weekly(df):
                                     "Close": "last", "Volume": "sum"}).dropna()
 
 
+# ---------------- РАСПОЗНАВАНИЕ ФИГУР ТА ----------------
+def detect_patterns(df):
+    """Ищет классические бычьи графические формации:
+       - Cup & Handle (Чашка с ручкой)
+       - VCP (Сжатие волатильности перед выходом)
+       - Double Bottom (Двойное дно / W)
+       - Asc. Triangle (Поджатие минимумов к горизонтальному сопротивлению)
+    """
+    patterns = []
+    if len(df) < 140:
+        return patterns
+
+    close = df["Close"].to_numpy()
+    high = df["High"].to_numpy()
+    low = df["Low"].to_numpy()
+    vol = df["Volume"].to_numpy()
+    cur = close[-1]
+
+    # 1. VCP (Volatility Contraction Pattern): сужение диапазонов и падение объёма на консолидации
+    w1_rng = (high[-30:-15].max() - low[-30:-15].min()) / cur
+    w2_rng = (high[-15:-5].max() - low[-15:-5].min()) / cur
+    w3_rng = (high[-5:].max() - low[-5:].min()) / cur
+    vol_dry = vol[-5:].mean() < vol[-30:-5].mean() * 0.92
+    near_high = cur >= high[-30:].max() * 0.955
+    if (w1_rng > w2_rng * 1.15) and (w2_rng > w3_rng * 1.1) and (w3_rng < 0.065) and near_high and vol_dry:
+        patterns.append({"code": "VCP", "name": "Сжатие волатильности (VCP)"})
+
+    # 2. Cup & Handle (Чашка с ручкой): база 35-130 дней, глубина 12-35%, ручка в верхней трети
+    win = df.iloc[-130:]
+    h_arr, l_arr, c_arr, v_arr = win["High"].to_numpy(), win["Low"].to_numpy(), win["Close"].to_numpy(), win["Volume"].to_numpy()
+    left_peak_idx = int(np.argmax(h_arr[:45]))
+    left_rim = h_arr[left_peak_idx]
+    if left_peak_idx < 35:
+        cup_slice_l = l_arr[left_peak_idx + 5:-12]
+        if len(cup_slice_l) >= 20:
+            bottom_rel = int(np.argmin(cup_slice_l))
+            bottom_idx = left_peak_idx + 5 + bottom_rel
+            cup_low = l_arr[bottom_idx]
+            depth = (left_rim - cup_low) / left_rim
+            # Правый край чашки и ручка (последние 15 дней)
+            right_rim = h_arr[bottom_idx + 5:-4].max() if bottom_idx + 5 < len(h_arr) - 4 else 0
+            handle_low = l_arr[-12:].min()
+            handle_depth = (right_rim - handle_low) / right_rim if right_rim > 0 else 1
+            rim_match = abs(left_rim - right_rim) / left_rim <= 0.045
+            handle_vol_low = v_arr[-10:].mean() < v_arr[left_peak_idx:bottom_idx + 1].mean()
+            if (0.12 <= depth <= 0.35) and rim_match and (0.02 <= handle_depth <= 0.12) and (cur >= right_rim * 0.94) and handle_vol_low:
+                patterns.append({"code": "Cup&Handle", "name": "Чашка с ручкой"})
+
+    # 3. Double Bottom (Двойное дно W): два минимума за 90 дней на одном уровне + возврат к линии шеи
+    sub = df.iloc[-90:]
+    sl, sh, sc = sub["Low"].to_numpy(), sub["High"].to_numpy(), sub["Close"].to_numpy()
+    mid = len(sl) // 2
+    idx1 = int(np.argmin(sl[:mid - 5]))
+    idx2 = mid + 5 + int(np.argmin(sl[mid + 5:-5])) if mid + 5 < len(sl) - 5 else -1
+    if idx2 > idx1 + 12:
+        l1, l2 = sl[idx1], sl[idx2]
+        neckline = sh[idx1:idx2].max()
+        lows_similar = abs(l1 - l2) / min(l1, l2) <= 0.04
+        w_height = (neckline - min(l1, l2)) / neckline
+        if lows_similar and (w_height >= 0.08) and (neckline * 0.94 <= cur <= neckline * 1.04):
+            patterns.append({"code": "DoubleBottom", "name": "Двойное дно (W)"})
+
+    # 4. Ascending Triangle (Восходящий треугольник / поджатие к сопротивлению за 60 дней)
+    t_sub = df.iloc[-60:]
+    th, tl = t_sub["High"].to_numpy(), t_sub["Low"].to_numpy()
+    res_lvl = th.max()
+    # Проверяем 2+ касания верхней границы и рост минимумов по третям окна
+    touches = int(np.sum(th >= res_lvl * 0.985))
+    l_part1, l_part2, l_part3 = tl[:20].min(), tl[20:40].min(), tl[40:].min()
+    if (touches >= 3) and (l_part3 > l_part2 > l_part1) and (cur >= res_lvl * 0.965):
+        patterns.append({"code": "AscTriangle", "name": "Восходящий треугольник"})
+
+    return patterns
+
+
 def analyse(t, df, sector=""):
     c = df["Close"]
     ema5, ema20, ema50 = (c.ewm(span=s, adjust=False).mean() for s in (5, 20, 50))
@@ -242,7 +317,6 @@ def build_weekly_chart_data(df, bars=95):
     w = weekly(df).copy()
     w["ema20"] = w["Close"].ewm(span=20, adjust=False).mean()
     w["sma50"] = w["Close"].rolling(50).mean()
-    # Недельная SMA 40 соответствует дневной SMA 200
     w["sma200d"] = w["Close"].rolling(40).mean()
 
     tail = w.tail(bars)
@@ -259,7 +333,6 @@ def build_weekly_chart_data(df, bars=95):
             "s200": round(float(row["sma200d"]), 2) if pd.notna(row["sma200d"]) else None,
         })
 
-    # Уровни поддержки на недельном графике (минимумы за 6, 16 и 52 недели)
     recent_6 = round(float(w["Low"].tail(6).min()), 2)
     recent_16 = round(float(w["Low"].tail(16).min()), 2)
     recent_52 = round(float(w["Low"].tail(52).min()), 2)
@@ -315,7 +388,7 @@ def rank_table(rows, key):
 
 
 def pick_ideas(sp500_rows, raw_data, rank_tci, limit=15):
-    """Отбирает акции в устойчивом аптренде с бычьим сигналом и прикрепляет недельный график."""
+    """Отбирает акции в аптренде с бычьим сигналом, определяет фигуры ТА и прикрепляет недельный график."""
     sec_pos = {r["symbol"]: r["pos"] for r in rank_tci}
     candidates = []
     for r in sp500_rows:
@@ -324,16 +397,18 @@ def pick_ideas(sp500_rows, raw_data, rank_tci, limit=15):
         in_uptrend = r["above50"] and r["above200"] and r["sma50_200"] and r["trend_w"] == "sun"
         has_signal = (r["tci_d"] == 1) or (r["ema5_20"] and r["adv"] and r["hist_up"])
         if in_uptrend and has_signal:
+            pats = detect_patterns(raw_data[r["symbol"]])
             s_rank = sec_pos.get(r["sector"], 99)
-            candidates.append((s_rank, -r["tci_score"], r))
-    candidates.sort(key=lambda x: (x[0], x[1]))
+            candidates.append((s_rank, -len(pats), -r["tci_score"], r, pats))
+    candidates.sort(key=lambda x: (x[0], x[1], x[2]))
     ideas = []
-    for s_rank, _, r in candidates[:limit]:
+    for s_rank, _, _, r, pats in candidates[:limit]:
         chart = build_weekly_chart_data(raw_data[r["symbol"]], bars=95)
         ideas.append({
             "symbol": r["symbol"],
             "sector": r["sector"] or "-",
             "sec_rank": s_rank if s_rank < 99 else "-",
+            "patterns": pats,
             "price": r["price"],
             "chg_d": r["chg_d"],
             "tci_d": r["tci_d"],
