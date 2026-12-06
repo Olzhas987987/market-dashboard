@@ -30,7 +30,8 @@
   .calc{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:13px}
   .calc label{display:flex;align-items:center;gap:6px;color:#444}
   .calc input{width:95px;padding:4px 8px;border:1px solid #ccc;border-radius:4px;font-size:13px}
-  .badge{background:#eef3fc;color:#1a73e8;padding:2px 6px;border-radius:4px;font-weight:600;font-size:11px}
+  .badge{background:#eef3fc;color:#1a73e8;padding:2px 6px;border-radius:4px;font-weight:600;font-size:11px;display:inline-block}
+  .pat-badge{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;padding:2px 6px;border-radius:4px;font-weight:600;font-size:11px;display:inline-block;margin:1px}
   tr.clickable{cursor:pointer}
   tr.clickable:hover{background:#f0f6ff}
   .note{font-size:12px;color:#777;margin-top:30px}
@@ -39,8 +40,8 @@
   .modal-bg{display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:1000;align-items:center;justify-content:center;padding:16px}
   .modal-bg.open{display:flex}
   .modal{background:#fff;border-radius:8px;max-width:960px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;box-shadow:0 12px 32px rgba(0,0,0,.22)}
-  .modal-hd{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #eee;padding-bottom:10px;margin-bottom:14px}
-  .modal-hd h3{margin:0;font-size:18px;font-weight:600}
+  .modal-hd{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #eee;padding-bottom:10px;margin-bottom:14px;gap:10px}
+  .modal-hd h3{margin:0;font-size:18px;font-weight:600;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
   .close-btn{background:none;border:none;font-size:24px;line-height:1;cursor:pointer;color:#666}
   .close-btn:hover{color:#000}
   .ma-sigs{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
@@ -64,7 +65,7 @@
     <div><h2>Рейтинг TCI Range</h2><div class="card"><table id="rtci"></table></div></div>
     <div><h2>52-High/Low Range</h2><div class="card"><table id="r52"></table></div></div>
   </div>
-  <h2>Идеи на покупку (S&amp;P 500 — тренд + импульс, нажмите на строку для графика)</h2>
+  <h2>Идеи на покупку (S&amp;P 500 — тренд + импульс + фигуры ТА, нажмите на строку для графика)</h2>
   <div class="card">
     <div class="calc">
       <label>Депозит ($): <input type="number" id="cap" value="10000" min="100" step="500"></label>
@@ -143,6 +144,11 @@ const sgn=v=>v===0?'-':(v>0?'+':'')+v;
 function rank(id,data){$(id).innerHTML='<tr><th>symbol</th><th>pos</th><th>day</th><th>week</th><th>month</th></tr>'+
   data.map(r=>`<tr><td class="sym">${r.symbol}</td><td>${r.pos}</td><td>${sgn(r.day)}</td><td>${sgn(r.week)}</td><td>${sgn(r.month)}</td></tr>`).join('')}
 
+function fmtPatterns(pats){
+  if(!pats || !pats.length) return '<span style="color:#999">-</span>';
+  return pats.map(p => `<span class="pat-badge" title="${p.name}">${p.name}</span>`).join(' ');
+}
+
 function drawIdeas(){
   const cap = parseFloat($('cap').value) || 0;
   const riskPct = parseFloat($('risk').value) || 0;
@@ -155,7 +161,7 @@ function drawIdeas(){
     $('ideas').innerHTML = '<tr><td>Подходящих сигналов по заданным фильтрам сейчас нет.</td></tr>';
     return;
   }
-  $('ideas').innerHTML = '<tr><th>тикер</th><th>сектор (ранг)</th><th>цена</th><th>tci.d</th><th>ATR(14)</th><th>купить (Entry)</th><th>стоп (Stop)</th><th>продать (Target)</th><th>кол-во акций</th><th>сумма ($)</th></tr>' +
+  $('ideas').innerHTML = '<tr><th>тикер</th><th>сектор (ранг)</th><th>фигура ТА</th><th>цена</th><th>tci.d</th><th>ATR(14)</th><th>купить (Entry)</th><th>стоп (Stop)</th><th>продать (Target)</th><th>кол-во акций</th><th>сумма ($)</th></tr>' +
     list.map((r, idx) => {
       const perShareRisk = r.entry - r.stop;
       const shares = perShareRisk > 0 ? Math.floor(riskUsd / perShareRisk) : 0;
@@ -163,6 +169,7 @@ function drawIdeas(){
       return `<tr class="clickable" data-idx="${idx}" title="Нажмите, чтобы открыть недельный график и уровни">
         <td class="sym">${r.symbol} 📈</td>
         <td><span class="badge">${r.sector}</span> #${r.sec_rank}</td>
+        <td>${fmtPatterns(r.patterns)}</td>
         <td><span class="small ${r.chg_d>=0?'pos':'neg'}">${r.chg_d>=0?'+':''}${r.chg_d}%</span>${r.price}</td>
         <td>${tciIcon(r.tci_d)}</td>
         <td>${r.atr}</td>
@@ -183,7 +190,10 @@ function openIdeaModal(item){
   if(!item) return;
   activeIdea = item;
   const m = item.ma_vals || {};
-  $('mTitle').innerHTML = `${item.symbol} <span class="badge">${item.sector} #${item.sec_rank}</span> — Недельный график ($${item.price})`;
+  const patHtml = (item.patterns && item.patterns.length)
+    ? item.patterns.map(p => `<span class="pat-badge">${p.name}</span>`).join(' ')
+    : '';
+  $('mTitle').innerHTML = `${item.symbol} <span class="badge">${item.sector} #${item.sec_rank}</span> ${patHtml} — Недельный график ($${item.price})`;
   $('mMaSigs').innerHTML = `
     <div class="ma-box"><div class="lbl">ema5<br>ema20</div>${arrow(item.ema5_20)}<div class="vals">${m.ema5} / ${m.ema20}</div></div>
     <div class="ma-box"><div class="lbl">ema20<br>ema50</div>${arrow(item.ema20_50)}<div class="vals">${m.ema20} / ${m.ema50}</div></div>
@@ -234,7 +244,6 @@ function renderWeeklySvg(){
   const cw = Math.max(2, step * 0.62);
 
   let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:640px;height:auto;background:#fcfcfd;border:1px solid #e5e7eb;border-radius:6px">`;
-  // Горизонтальная сетка цен
   for(let i = 0; i <= 5; i++){
     const p = minP + (maxP - minP) * (i / 5);
     const y = yOf(p).toFixed(1);
@@ -242,7 +251,6 @@ function renderWeeklySvg(){
     svg += `<text x="${W - padR + 6}" y="${Number(y) + 4}" font-size="11" fill="#666">$${p.toFixed(2)}</text>`;
   }
 
-  // Горизонтальные уровни поддержки и сделки
   if(showSup){
     const hLines = [
       {p: activeIdea.target, col: '#16a34a', dash: '4,3', lbl: `Цель ${activeIdea.target}`},
@@ -259,7 +267,6 @@ function renderWeeklySvg(){
     });
   }
 
-  // Свечи и даты
   candles.forEach((c, i) => {
     const x = padL + i * step + step / 2;
     const up = c.c >= c.o;
@@ -274,7 +281,6 @@ function renderWeeklySvg(){
     }
   });
 
-  // Линии скользящих средних
   const drawMa = (key, col) => {
     let pts = [];
     candles.forEach((c, i) => {
