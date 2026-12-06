@@ -15,6 +15,28 @@ import pandas as pd
 WATCHLIST = ["SPY", "QQQ", "IWM", "DIA", "UUP", "TLT", "GLD", "USO",
              "XLB", "XLC", "XLE", "XLF", "XLI", "XLK", "XLP", "XLRE", "XLU", "XLV", "XLY"]
 
+WATCH_NAMES = {
+    "SPY": "S&P 500",
+    "QQQ": "Nasdaq 100",
+    "IWM": "Russell 2000",
+    "DIA": "Dow Jones",
+    "UUP": "Индекс доллара США",
+    "TLT": "Гособлигации США 20+ лет",
+    "GLD": "Золото",
+    "USO": "Нефть WTI",
+    "XLB": "Сырьё и материалы",
+    "XLC": "Коммуникации",
+    "XLE": "Энергетика",
+    "XLF": "Финансы",
+    "XLI": "Промышленность",
+    "XLK": "Технологии",
+    "XLP": "Товары 1-й необходимости",
+    "XLRE": "Недвижимость",
+    "XLU": "Коммунальные услуги",
+    "XLV": "Здравоохранение",
+    "XLY": "Потреб. товары (циклич.)",
+}
+
 SP500_CSV_URL = "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv"
 
 SECTOR_TO_ETF = {
@@ -179,6 +201,7 @@ def analyse(t, df, sector=""):
     tci_rank_val = (td_str * 1000 + td_mom.clip(-999, 999)).fillna(-1e6)
     return {
         "symbol": t,
+        "name": WATCH_NAMES.get(t, ""),
         "sector": sector,
         "price": round(last_close, 2), "chg_d": round(chg(1), 2),
         "volume": int(df["Volume"].iloc[-1]),
@@ -285,14 +308,22 @@ def main():
     all_t = list(dict.fromkeys(WATCHLIST + sp500_tickers))
     data = load_demo(all_t) if demo else load_yahoo(all_t)
     rows = {t: analyse(t, df, sp500_map.get(t, "")) for t, df in data.items()}
-    watch = [rows[t] for t in WATCHLIST if t in rows]
-    sp500_rows = [rows[t] for t in sp500_tickers if t in rows]
-    b, score, tci_pos, pos_avg, tci_counts = breadth(sp500_rows)
     sectors = [rows[t] for t in WATCHLIST if t.startswith("XL") and t in rows]
     rank_tci, rank_52 = rank_table(sectors, "tci_hist"), rank_table(sectors, "pos52_hist")
+    sec_pos = {r["symbol"]: r["pos"] for r in rank_tci}
+    watch = []
+    for t in WATCHLIST:
+        if t in rows:
+            item = dict(rows[t])
+            item["sec_rank"] = sec_pos.get(t, 99)
+            watch.append(item)
+    sp500_rows = [rows[t] for t in sp500_tickers if t in rows]
+    b, score, tci_pos, pos_avg, tci_counts = breadth(sp500_rows)
     ideas = pick_ideas(sp500_rows, rank_tci, limit=15)
+    for r in watch:
+        r.pop("tci_hist", None); r.pop("pos52_hist", None)
     for r in rows.values():
-        r.pop("tci_hist"); r.pop("pos52_hist")
+        r.pop("tci_hist", None); r.pop("pos52_hist", None)
     asof = max(df.index[-1] for df in data.values()).strftime("%d.%m.%y")
     status = "бычий" if score > 0 else "медвежий" if score < 0 else "нейтральный"
     payload = json.dumps({"watch": watch, "breadth": b, "score": score, "status": status,
