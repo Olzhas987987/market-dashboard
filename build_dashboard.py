@@ -84,6 +84,23 @@ def get_sp500():
         return FALLBACK_UNIVERSE
 
 
+def get_market_cap(symbol, demo=False):
+    """Возвращает рыночную капитализацию в долларах США."""
+    if demo:
+        rng = np.random.default_rng(abs(hash(symbol)) % (2**32))
+        return float(rng.choice([4.5e9, 8.2e9, 18.5e9, 42.0e9, 115.0e9]))
+    try:
+        import yfinance as yf
+        tk = yf.Ticker(symbol)
+        mcap = tk.fast_info.get("marketCap")
+        if mcap and mcap > 0:
+            return float(mcap)
+        info_cap = tk.info.get("marketCap")
+        return float(info_cap) if info_cap and info_cap > 0 else 0.0
+    except Exception:
+        return 0.0
+
+
 # ---------------- ДАННЫЕ ----------------
 def load_yahoo(tickers, chunk_size=150):
     import yfinance as yf
@@ -159,11 +176,7 @@ def cmf(df, n=20):
 
 
 def sctr_raw_score(close):
-    """Сырой балл StockCharts Technical Rank (SCTR):
-       - Долгосрочные (60%): % от EMA(200) [30%] + ROC(125) [30%]
-       - Среднесрочные (30%): % от EMA(50) [15%] + ROC(20) [15%]
-       - Краткосрочные (10%): RSI(14) [5%] + 3-дн. наклон гистограммы PPO(12,26,9) [5%]
-    """
+    """Сырой балл StockCharts Technical Rank (SCTR)."""
     ema200 = close.ewm(span=200, adjust=False).mean().iloc[-1]
     ema50 = close.ewm(span=50, adjust=False).mean().iloc[-1]
     cur = float(close.iloc[-1])
@@ -282,7 +295,6 @@ def analyse(t, df, sector=""):
     pos52 = (c - lo52) / (hi52 - lo52).replace(0, np.nan)
     atr14 = float(atr(df, 14).iloc[-1])
 
-    # Объём и ликвидность
     vol_sma20 = float(v.rolling(20).mean().iloc[-1])
     last_vol = float(v.iloc[-1])
     rvol = round(last_vol / vol_sma20, 2) if vol_sma20 > 0 else 1.0
@@ -476,8 +488,8 @@ def rank_table(rows, key):
                    for s, p in now.items()], key=lambda x: x["pos"])
 
 
-def pick_ideas(sp500_rows, raw_data, rank_tci, limit=15):
-    """Отбирает акции в аптренде с бычьим сигналом, определяет SCTR, фигуры ТА и обоснование."""
+def pick_ideas(sp500_rows, raw_data, rank_tci, demo=False, limit=15):
+    """Отбирает акции в аптренде с бычьим сигналом, определяет капитализацию, SCTR, фигуры ТА и обоснование."""
     sec_pos = {r["symbol"]: r["pos"] for r in rank_tci}
     candidates = []
     for r in sp500_rows:
@@ -493,10 +505,12 @@ def pick_ideas(sp500_rows, raw_data, rank_tci, limit=15):
     ideas = []
     for s_rank, _, _, _, r, pats in candidates[:limit]:
         chart = build_weekly_chart_data(raw_data[r["symbol"]], bars=95)
+        mcap = get_market_cap(r["symbol"], demo=demo)
         ideas.append({
             "symbol": r["symbol"],
             "sector": r["sector"] or "-",
             "sec_rank": s_rank if s_rank < 99 else "-",
+            "market_cap": mcap,
             "sctr": r["sctr"],
             "patterns": pats,
             "why": build_buy_reason(r, s_rank, pats),
@@ -544,7 +558,7 @@ def main():
             watch.append(item)
 
     b, score, tci_pos, pos_avg, tci_counts = breadth(sp500_rows)
-    ideas = pick_ideas(sp500_rows, data, rank_tci, limit=15)
+    ideas = pick_ideas(sp500_rows, data, rank_tci, demo=demo, limit=15)
     for r in watch:
         r.pop("tci_hist", None); r.pop("pos52_hist", None); r.pop("sctr_raw", None)
     for r in rows.values():
