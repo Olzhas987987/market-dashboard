@@ -1,6 +1,6 @@
 """
-Market Dashboard: сигналы EMA/SMA, TCI (Triple Cross Indicator), SCTR, тренд, объёмы, фигуры ТА
-и историческая «машина времени» по датам.
+Market Dashboard: сигналы EMA/SMA, TCI (Triple Cross Indicator), SCTR, тренд, объёмы, фигуры ТА,
+историческая «машина времени» и справочник всех акций S&P 500 для сопровождения портфеля.
 
 Запуск:
     pip install yfinance pandas numpy
@@ -370,7 +370,6 @@ def slice_row(st, i):
     s200 = float(st["sma200"][i])
     vol_raw = st["vol"][i]
 
-    # Если на эту прошлую дату акция ещё не вышла на биржу или не накопила историю для SMA200 — пропускаем её
     if np.isnan(last_close) or np.isnan(s50) or np.isnan(s200) or np.isnan(vol_raw):
         return None
 
@@ -458,31 +457,32 @@ def assign_sctr_percentiles(sp500_rows):
         r["sctr"] = round((idx / max(1, n - 1)) * 99.9, 1)
 
 
-def build_full_weekly_candles(df):
-    """Формирует полную историю недельных свечей для последующей нарезки по датам в браузере."""
+def build_compact_weekly_candles(df, max_weeks=155):
+    """Формирует компактные массивы недельных свечей для всех акций S&P 500."""
     w = weekly(df.dropna(subset=["Close"])).copy()
     w["ema20"] = w["Close"].ewm(span=20, adjust=False).mean()
     w["sma50"] = w["Close"].rolling(50).mean()
     w["sma200d"] = w["Close"].rolling(40).mean()
     w["vsma20"] = w["Volume"].rolling(20).mean()
+    w = w.iloc[-max_weeks:]
 
     candles = []
     for idx, row in w.iterrows():
         if pd.isna(row["Close"]):
             continue
-        candles.append({
-            "iso": idx.strftime("%Y-%m-%d"),
-            "d": idx.strftime("%d.%m.%y"),
-            "o": round(float(row["Open"]), 2),
-            "h": round(float(row["High"]), 2),
-            "l": round(float(row["Low"]), 2),
-            "c": round(float(row["Close"]), 2),
-            "v": int(row["Volume"]) if pd.notna(row["Volume"]) else 0,
-            "vsma": int(row["vsma20"]) if pd.notna(row["vsma20"]) else None,
-            "e20": round(float(row["ema20"]), 2) if pd.notna(row["ema20"]) else None,
-            "s50": round(float(row["sma50"]), 2) if pd.notna(row["sma50"]) else None,
-            "s200": round(float(row["sma200d"]), 2) if pd.notna(row["sma200d"]) else None,
-        })
+        candles.append([
+            idx.strftime("%Y-%m-%d"),
+            idx.strftime("%d.%m.%y"),
+            round(float(row["Open"]), 2),
+            round(float(row["High"]), 2),
+            round(float(row["Low"]), 2),
+            round(float(row["Close"]), 2),
+            int(row["Volume"]) if pd.notna(row["Volume"]) else 0,
+            int(row["vsma20"]) if pd.notna(row["vsma20"]) else None,
+            round(float(row["ema20"]), 2) if pd.notna(row["ema20"]) else None,
+            round(float(row["sma50"]), 2) if pd.notna(row["sma50"]) else None,
+            round(float(row["sma200d"]), 2) if pd.notna(row["sma200d"]) else None,
+        ])
     return candles
 
 
@@ -692,7 +692,6 @@ def main():
     all_t = list(dict.fromkeys(WATCHLIST + sp500_tickers))
     data = load_demo(all_t) if demo else load_yahoo(all_t)
 
-    # Приводим все тикеры к единому торговому календарю (по SPY)
     ref_sym = "SPY" if "SPY" in data else next(iter(data))
     ref_index = data[ref_sym].index
     states = {}
@@ -708,7 +707,7 @@ def main():
 
     snapshots = {}
     dates_iso = []
-    idea_symbols_used = set()
+    latest_universe = {}
 
     print(f"Формирование исторических срезов ({n_bars - start_idx} торговых дней)...")
     for i in range(start_idx, n_bars):
@@ -733,14 +732,68 @@ def main():
                 w_item = slice_row(states[t], i)
                 if w_item is not None:
                     w_item["sec_rank"] = sec_pos.get(t, 99)
+                    if i == n_bars - 1:
+                        latest_universe[t] = {
+                            "symbol": t,
+                            "sector": t if t.startswith("XL") else "ETF",
+                            "sec_rank": sec_pos.get(t, "-"),
+                            "sctr": 50.0,
+                            "price": w_item["price"],
+                            "chg_d": w_item["chg_d"],
+                            "rvol": w_item["rvol"],
+                            "cmf": w_item["cmf"],
+                            "dollar_vol": w_item["dollar_vol"],
+                            "tci_d": w_item["tci_d"],
+                            "tci_w": w_item["tci_w"],
+                            "trend_d": w_item["trend_d"],
+                            "trend_w": w_item["trend_w"],
+                            "ema5_20": w_item["ema5_20"],
+                            "ema20_50": w_item["ema20_50"],
+                            "sma20_100": w_item["sma20_100"],
+                            "sma50_200": w_item["sma50_200"],
+                            "ma_vals": w_item["ma_vals"],
+                            "hi52": w_item["hi52"],
+                            "lo52": w_item["lo52"],
+                            "atr": w_item["atr"],
+                            "entry": w_item["entry"],
+                            "stop": w_item["stop"],
+                            "target": w_item["target"],
+                        }
                     for k in ("sctr_raw", "sctr", "atr", "entry", "stop", "target", "ma_vals", "hi52", "lo52"):
                         w_item.pop(k, None)
                     watch.append(w_item)
 
+        if i == n_bars - 1:
+            for r in sp500_rows:
+                latest_universe[r["symbol"]] = {
+                    "symbol": r["symbol"],
+                    "sector": r["sector"] or "-",
+                    "sec_rank": sec_pos.get(r["sector"], "-"),
+                    "sctr": r["sctr"],
+                    "price": r["price"],
+                    "chg_d": r["chg_d"],
+                    "rvol": r["rvol"],
+                    "cmf": r["cmf"],
+                    "dollar_vol": r["dollar_vol"],
+                    "tci_d": r["tci_d"],
+                    "tci_w": r["tci_w"],
+                    "trend_d": r["trend_d"],
+                    "trend_w": r["trend_w"],
+                    "ema5_20": r["ema5_20"],
+                    "ema20_50": r["ema20_50"],
+                    "sma20_100": r["sma20_100"],
+                    "sma50_200": r["sma50_200"],
+                    "ma_vals": r["ma_vals"],
+                    "hi52": r["hi52"],
+                    "lo52": r["lo52"],
+                    "atr": r["atr"],
+                    "entry": r["entry"],
+                    "stop": r["stop"],
+                    "target": r["target"],
+                }
+
         b, score, tci_pos, pos_avg, tci_counts = breadth(sp500_rows)
         ideas = pick_ideas_at(sp500_rows, states, i, rank_tci, demo=demo, limit=15)
-        for id_item in ideas:
-            idea_symbols_used.add(id_item["symbol"])
 
         status = "бычий" if score > 0 else "медвежий" if score < 0 else "нейтральный"
         snapshots[d_iso] = {
@@ -759,8 +812,9 @@ def main():
         dates_iso.append(d_iso)
 
     charts = {}
-    for sym in sorted(idea_symbols_used):
-        charts[sym] = build_full_weekly_candles(states[sym]["df"])
+    for sym in sorted(latest_universe.keys()):
+        if sym in states:
+            charts[sym] = build_compact_weekly_candles(states[sym]["df"], max_weeks=155)
 
     latest_iso = dates_iso[-1]
     latest_snap = snapshots[latest_iso]
@@ -768,6 +822,7 @@ def main():
         "dates": dates_iso,
         "latest": latest_iso,
         "snapshots": snapshots,
+        "universe": latest_universe,
         "charts": charts,
     }, ensure_ascii=False, separators=(",", ":"))
 
@@ -775,7 +830,7 @@ def main():
         html = f.read().replace("/*__DATA__*/null", payload)
     with open(OUT_FILE, "w", encoding="utf-8") as f:
         f.write(html)
-    print(f"Готово: {OUT_FILE} | дней в истории: {len(dates_iso)} ({dates_iso[0]} .. {latest_iso}) | статус: {latest_snap['score']:+d} | идей: {len(latest_snap['ideas'])}")
+    print(f"Готово: {OUT_FILE} | дней: {len(dates_iso)} | тикеров в базе портфеля: {len(latest_universe)} | идей: {len(latest_snap['ideas'])}")
 
 
 if __name__ == "__main__":
