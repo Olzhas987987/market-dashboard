@@ -1,4 +1,3 @@
-Python
 """
 Market Dashboard: сигналы EMA/SMA, TCI (Triple Cross Indicator), тренд, статус рынка.
 
