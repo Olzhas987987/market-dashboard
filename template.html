@@ -26,7 +26,16 @@
   .range{height:16px;border-radius:3px;position:relative;font-size:10px;color:#fff;
          background:linear-gradient(90deg,#ee5f56 0 45%,#777 45% 55%,#ccc 55% 65%,#2e9e5b 65%)}
   .range span{position:absolute;top:1px}.mk{position:absolute;top:-3px;width:3px;height:22px;background:#111}
-  .rk{display:flex;gap:30px;flex-wrap:wrap}.rk table{width:auto;min-width:270px}
+  .rk{display:flex;gap:24px;flex-wrap:wrap;align-items:stretch}
+  .rk-col{display:flex;flex-direction:column}
+  .rk-col .card{flex:1}
+  .rk table{width:auto;min-width:255px}
+  .rk-insight{flex:1;min-width:320px;display:flex;flex-direction:column}
+  .rk-insight .card{flex:1;font-size:13px;line-height:1.55;color:#333}
+  .ins-list{margin:0;padding-left:18px}
+  .ins-list li{margin-bottom:10px}
+  .ins-list li:last-child{margin-bottom:0}
+  .ins-tip{margin-top:12px;padding-top:10px;border-top:1px solid #eee;font-size:12px;color:#555}
   .calc{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:13px}
   .calc label{display:flex;align-items:center;gap:6px;color:#444}
   .calc input{width:95px;padding:4px 8px;border:1px solid #ccc;border-radius:4px;font-size:13px}
@@ -62,8 +71,9 @@
   <h2>Статус рынка на <span id="asof"></span> — <b id="status"></b> <small id="score" class="neu"></small></h2>
   <div class="card"><div class="grid" id="breadth"></div></div>
   <div class="rk">
-    <div><h2>Рейтинг TCI Range</h2><div class="card"><table id="rtci"></table></div></div>
-    <div><h2>52-High/Low Range</h2><div class="card"><table id="r52"></table></div></div>
+    <div class="rk-col"><h2>Рейтинг TCI Range</h2><div class="card"><table id="rtci"></table></div></div>
+    <div class="rk-col"><h2>52-High/Low Range</h2><div class="card"><table id="r52"></table></div></div>
+    <div class="rk-insight"><h2>Ротация капитала (разбор)</h2><div class="card" id="rkAnalysis"></div></div>
   </div>
   <h2>Идеи на покупку (S&amp;P 500 — тренд + импульс + фигуры ТА, нажмите на строку для графика)</h2>
   <div class="card">
@@ -143,6 +153,84 @@ function drawBreadth(){
 const sgn=v=>v===0?'-':(v>0?'+':'')+v;
 function rank(id,data){$(id).innerHTML='<tr><th>symbol</th><th>pos</th><th>day</th><th>week</th><th>month</th></tr>'+
   data.map(r=>`<tr><td class="sym">${r.symbol}</td><td>${r.pos}</td><td>${sgn(r.day)}</td><td>${sgn(r.week)}</td><td>${sgn(r.month)}</td></tr>`).join('')}
+
+function drawRotationAnalysis(){
+  const tciList = D.rank_tci || [];
+  const r52List = D.rank_52 || [];
+  if(!tciList.length || !r52List.length) return;
+
+  const names = {};
+  (D.watch || []).forEach(w => { names[w.symbol] = w.name || w.symbol; });
+  const tciMap = Object.fromEntries(tciList.map(r => [r.symbol, r]));
+  const r52Map = Object.fromEntries(r52List.map(r => [r.symbol, r]));
+
+  const defensive = new Set(['XLP', 'XLV', 'XLU', 'XLRE']);
+  const growth = new Set(['XLK', 'XLY', 'XLC', 'XLF', 'XLI']);
+
+  const top52 = r52List.slice(0, 3);
+  const topTci = tciList.slice(0, 3);
+  const defCount = [...top52, ...topTci].filter(r => defensive.has(r.symbol)).length;
+  const groCount = [...top52, ...topTci].filter(r => growth.has(r.symbol)).length;
+
+  let moodTitle, moodText;
+  if(defCount >= 4){
+    moodTitle = 'Защитный настрой рынка (уход от риска):';
+    moodText = `в топе годового рейтинга и импульса преобладают тихие дивидендные отрасли (${top52.map(r=>`<b>${r.symbol}</b> #${r.pos}`).join(', ')}). Крупный капитал предпочитает защиту вместо агрессивного роста.`;
+  } else if(groCount >= 4){
+    moodTitle = 'Аппетит к риску (ставка на рост):';
+    moodText = `лидируют циклические сектора и акции роста (${topTci.map(r=>`<b>${r.symbol}</b> #${r.pos}`).join(', ')}). Инвесторы активно покупают экономически чувствительные отрасли.`;
+  } else {
+    moodTitle = 'Смешанная ротация капитала:';
+    moodText = `на вершине годовой силы находятся ${top52.map(r=>`<b>${r.symbol}</b> (#${r.pos})`).join(', ')}, а по свежему импульсу TCI лидируют ${topTci.map(r=>`<b>${r.symbol}</b> (#${r.pos})`).join(', ')}.`;
+  }
+
+  // Свежий приток: топ-4 TCI, но в нижней половине 52-High/Low (pos >= 6) или резкий рывок
+  const freshInflow = tciList.slice(0, 4).filter(r => {
+    const p52 = r52Map[r.symbol] ? r52Map[r.symbol].pos : 99;
+    return p52 >= 6 || r.week >= 2 || r.month >= 2;
+  });
+  let freshText = '';
+  if(freshInflow.length){
+    const parts = freshInflow.map(r => {
+      const p52 = r52Map[r.symbol].pos;
+      const shifts = [r.week ? `${sgn(r.week)} за нед.` : '', r.month ? `${sgn(r.month)} за мес.` : ''].filter(Boolean).join(', ');
+      return `<b>${r.symbol}</b> (${names[r.symbol] || ''}, TCI #${r.pos}${shifts ? ', ' + shifts : ''}, но пока #${p52} по году)`;
+    });
+    freshText = `<li><b>Свежий приток денег (ранний разворот):</b> ${parts.join('; ')} — импульс уже перешёл в рост, а акции ещё не перекуплены.</li>`;
+  }
+
+  // Подтверждённые лидеры: топ-4 в обеих таблицах
+  const dualLeaders = tciList.slice(0, 4).filter(r => r52Map[r.symbol] && r52Map[r.symbol].pos <= 4);
+  let dualText = '';
+  if(dualLeaders.length){
+    const parts = dualLeaders.map(r => `<b>${r.symbol}</b> (TCI #${r.pos} и 52-нед. #${r52Map[r.symbol].pos})`);
+    dualText = `<li><b>Подтверждённые лидеры:</b> ${parts.join(', ')} держатся в первой четвёрке сразу в обеих таблицах — здесь совпадают и долгий тренд, и текущий импульс.</li>`;
+  }
+
+  // Отток капитала: нижние 2 места TCI или сильное падение за месяц
+  const weakSectors = tciList.slice(-2);
+  const weakParts = weakSectors.map(r => {
+    const p52 = r52Map[r.symbol] ? r52Map[r.symbol].pos : '-';
+    const mStr = r.month ? `, ${sgn(r.month)} за мес.` : '';
+    return `<b>${r.symbol}</b> (${names[r.symbol] || ''}, TCI #${r.pos}${mStr}, 52-нед. #${p52})`;
+  });
+  const weakText = `<li><b>Отток капитала (зона слабости):</b> ${weakParts.join('; ')}. Покупки в этих отраслях сейчас несут повышенный риск.</li>`;
+
+  const bestPick = freshInflow[0] || dualLeaders[0] || tciList[0];
+  const avoidPick = weakSectors[weakSectors.length - 1];
+
+  $('rkAnalysis').innerHTML = `
+    <ul class="ins-list">
+      <li><b>${moodTitle}</b> ${moodText}</li>
+      ${freshText}
+      ${dualText}
+      ${weakText}
+    </ul>
+    <div class="ins-tip">
+      <b>Практический вывод:</b> в первую очередь ищите точки входа в лидерах импульса (<b>${bestPick.symbol}</b>) и избегайте слабых секторов (<b>${avoidPick.symbol}</b>).
+    </div>
+  `;
+}
 
 function fmtPatterns(pats){
   if(!pats || !pats.length) return '<span style="color:#999">-</span>';
@@ -311,7 +399,7 @@ $('status').className=D.score>0?'bull':D.score<0?'bear':'neu';
 $('score').textContent=`(${D.score>0?'+':''}${D.score.toFixed(1)})`;
 $('cap').addEventListener('input', drawIdeas);
 $('risk').addEventListener('input', drawIdeas);
-drawWatch(); drawBreadth(); rank('rtci',D.rank_tci); rank('r52',D.rank_52); drawIdeas();
+drawWatch(); drawBreadth(); rank('rtci',D.rank_tci); rank('r52',D.rank_52); drawRotationAnalysis(); drawIdeas();
 </script>
 </body>
 </html>
