@@ -65,8 +65,8 @@ FALLBACK_UNIVERSE = {
     "NKE": "XLY", "T": "XLC", "VZ": "XLC", "PFE": "XLV", "BA": "XLI",
 }
 
-HISTORY = "3y"       # 3 года истории -> ~1.5 года ежедневных срезов при полном расчёте SMA200 и недельного TCI
-MAX_SNAPSHOTS = 380  # ~1.5 торговых года ежедневных срезов
+HISTORY = "3y"
+MAX_SNAPSHOTS = 380
 OUT_FILE = "index.html"
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "template.html")
 
@@ -225,15 +225,18 @@ def weekly(df):
 
 # ---------------- РАСПОЗНАВАНИЕ ФИГУР ТА ----------------
 def detect_patterns(df_slice):
+    df_clean = df_slice.dropna(subset=["Close", "High", "Low", "Volume"])
     patterns = []
-    if len(df_slice) < 140:
+    if len(df_clean) < 140:
         return patterns
 
-    close = df_slice["Close"].to_numpy()
-    high = df_slice["High"].to_numpy()
-    low = df_slice["Low"].to_numpy()
-    vol = df_slice["Volume"].to_numpy()
+    close = df_clean["Close"].to_numpy()
+    high = df_clean["High"].to_numpy()
+    low = df_clean["Low"].to_numpy()
+    vol = df_clean["Volume"].to_numpy()
     cur = close[-1]
+    if cur <= 0:
+        return patterns
 
     # 1. VCP (Volatility Contraction Pattern)
     w1_rng = (high[-30:-15].max() - low[-30:-15].min()) / cur
@@ -245,11 +248,11 @@ def detect_patterns(df_slice):
         patterns.append({"code": "VCP", "short": "VCP", "name": "Сжатие волатильности (VCP)"})
 
     # 2. Cup & Handle (Чашка с ручкой)
-    win = df_slice.iloc[-130:]
+    win = df_clean.iloc[-130:]
     h_arr, l_arr, v_arr = win["High"].to_numpy(), win["Low"].to_numpy(), win["Volume"].to_numpy()
     left_peak_idx = int(np.argmax(h_arr[:45]))
     left_rim = h_arr[left_peak_idx]
-    if left_peak_idx < 35:
+    if left_peak_idx < 35 and left_rim > 0:
         cup_slice_l = l_arr[left_peak_idx + 5:-12]
         if len(cup_slice_l) >= 20:
             bottom_rel = int(np.argmin(cup_slice_l))
@@ -265,7 +268,7 @@ def detect_patterns(df_slice):
                 patterns.append({"code": "Cup&Handle", "short": "Чашка", "name": "Чашка с ручкой"})
 
     # 3. Double Bottom (Двойное дно W)
-    sub = df_slice.iloc[-90:]
+    sub = df_clean.iloc[-90:]
     sl, sh = sub["Low"].to_numpy(), sub["High"].to_numpy()
     mid = len(sl) // 2
     idx1 = int(np.argmin(sl[:mid - 5]))
@@ -273,13 +276,14 @@ def detect_patterns(df_slice):
     if idx2 > idx1 + 12:
         l1, l2 = sl[idx1], sl[idx2]
         neckline = sh[idx1:idx2].max()
-        lows_similar = abs(l1 - l2) / min(l1, l2) <= 0.04
-        w_height = (neckline - min(l1, l2)) / neckline
-        if lows_similar and (w_height >= 0.08) and (neckline * 0.94 <= cur <= neckline * 1.04):
-            patterns.append({"code": "DoubleBottom", "short": "Дв. дно", "name": "Двойное дно (W)"})
+        if min(l1, l2) > 0 and neckline > 0:
+            lows_similar = abs(l1 - l2) / min(l1, l2) <= 0.04
+            w_height = (neckline - min(l1, l2)) / neckline
+            if lows_similar and (w_height >= 0.08) and (neckline * 0.94 <= cur <= neckline * 1.04):
+                patterns.append({"code": "DoubleBottom", "short": "Дв. дно", "name": "Двойное дно (W)"})
 
     # 4. Ascending Triangle (Восходящий треугольник)
-    t_sub = df_slice.iloc[-60:]
+    t_sub = df_clean.iloc[-60:]
     th, tl = t_sub["High"].to_numpy(), t_sub["Low"].to_numpy()
     res_lvl = th.max()
     touches = int(np.sum(th >= res_lvl * 0.985))
@@ -298,7 +302,7 @@ def precompute_series(t, df, sector=""):
     sma20, sma50, sma100, sma200 = (c.rolling(s).mean() for s in (20, 50, 100, 200))
     td, td_str, td_mom = tci(df)
 
-    w_df = weekly(df)
+    w_df = weekly(df.dropna(subset=["Close"]))
     tw_s, _, _ = tci(w_df)
     wc = w_df["Close"]
     w_sma10 = wc.rolling(10).mean()
@@ -308,7 +312,6 @@ def precompute_series(t, df, sector=""):
                  np.where((wc < w_sma10) & (w_sma10 < w_sma40), "rain", "cloud")),
         index=w_df.index
     )
-    # Проецируем недельные сигналы на дневной индекс строго без заглядывания в будущее (pad)
     tw_daily = tw_s.reindex(df.index, method="pad").fillna(0).astype(int)
     w_trend_daily = w_trend_s.reindex(df.index, method="pad").fillna("cloud")
 
@@ -360,17 +363,23 @@ def precompute_series(t, df, sector=""):
 
 
 def slice_row(st, i):
-    """Формирует срез показателей тикера st строго на индекс торгового дня i."""
+    """Формирует срез показателей тикера st строго на индекс торгового дня i (или None, если акция ещё не торговалась)."""
     c = st["close"]
     last_close = float(c[i])
-    last_high = float(st["high"][i])
+    s50 = float(st["sma50"][i])
+    s200 = float(st["sma200"][i])
+    vol_raw = st["vol"][i]
+
+    # Если на эту прошлую дату акция ещё не вышла на биржу или не накопила историю для SMA200 — пропускаем её
+    if np.isnan(last_close) or np.isnan(s50) or np.isnan(s200) or np.isnan(vol_raw):
+        return None
+
+    last_high = float(st["high"][i]) if not np.isnan(st["high"][i]) else last_close
     atr14 = float(st["atr"][i]) if not np.isnan(st["atr"][i]) else 0.0
     entry = round(last_high + 0.05 * atr14, 2)
     stop = round(entry - 1.5 * atr14, 2)
     target = round(entry + 3.0 * atr14, 2)
 
-    s50 = float(st["sma50"][i])
-    s200 = float(st["sma200"][i])
     if last_close > s50 > s200:
         trend_d = "sun"
     elif last_close < s50 < s200:
@@ -378,9 +387,13 @@ def slice_row(st, i):
     else:
         trend_d = "cloud"
 
-    chg_1 = (last_close / float(c[i - 1]) - 1) * 100 if i >= 1 else 0.0
-    chg_5 = (last_close / float(c[i - 5]) - 1) * 100 if i >= 5 else 0.0
-    chg_21 = (last_close / float(c[i - 21]) - 1) * 100 if i >= 21 else 0.0
+    prev_1 = float(c[i - 1]) if i >= 1 and not np.isnan(c[i - 1]) else np.nan
+    prev_5 = float(c[i - 5]) if i >= 5 and not np.isnan(c[i - 5]) else np.nan
+    prev_21 = float(c[i - 21]) if i >= 21 and not np.isnan(c[i - 21]) else np.nan
+
+    chg_1 = (last_close / prev_1 - 1) * 100 if prev_1 > 0 else 0.0
+    chg_5 = (last_close / prev_5 - 1) * 100 if prev_5 > 0 else 0.0
+    chg_21 = (last_close / prev_21 - 1) * 100 if prev_21 > 0 else 0.0
 
     hi52_v = float(st["hi52"][i]) if not np.isnan(st["hi52"][i]) else last_close
     lo52_v = float(st["lo52"][i]) if not np.isnan(st["lo52"][i]) else last_close
@@ -391,11 +404,11 @@ def slice_row(st, i):
         "sector": st["sector"],
         "price": round(last_close, 2),
         "chg_d": round(chg_1, 2),
-        "volume": int(st["vol"][i]),
-        "rvol": round(float(st["rvol"][i]), 2),
-        "dollar_vol": round(float(st["dollar_vol"][i]), 1),
-        "cmf": round(float(st["cmf"][i]), 2),
-        "sctr_raw": float(st["sctr_raw"][i]),
+        "volume": int(vol_raw),
+        "rvol": round(float(st["rvol"][i]), 2) if not np.isnan(st["rvol"][i]) else 1.0,
+        "dollar_vol": round(float(st["dollar_vol"][i]), 1) if not np.isnan(st["dollar_vol"][i]) else 0.0,
+        "cmf": round(float(st["cmf"][i]), 2) if not np.isnan(st["cmf"][i]) else 0.0,
+        "sctr_raw": float(st["sctr_raw"][i]) if not np.isnan(st["sctr_raw"][i]) else 0.0,
         "sctr": 50.0,
         "atr": round(atr14, 2),
         "entry": entry,
@@ -425,13 +438,13 @@ def slice_row(st, i):
         "trend_w": str(st["trend_w"][i]),
         "week": round(chg_5, 2),
         "month": round(chg_21, 2),
-        "adv": bool(last_close > float(c[i - 1])) if i >= 1 else False,
+        "adv": bool(last_close > prev_1) if not np.isnan(prev_1) else False,
         "new_hi": bool(last_close >= hi52_v),
         "new_lo": bool(last_close <= lo52_v),
         "macd_up": bool(st["m_line"][i] > st["m_sig"][i]),
         "macd_pos": bool(st["m_line"][i] > 0),
         "hist_up": bool(st["m_hist"][i] > st["m_hist"][i - 1]) if i >= 1 else False,
-        "pos52": float(st["pos52"][i]),
+        "pos52": float(st["pos52"][i]) if not np.isnan(st["pos52"][i]) else 0.5,
     }
 
 
@@ -447,7 +460,7 @@ def assign_sctr_percentiles(sp500_rows):
 
 def build_full_weekly_candles(df):
     """Формирует полную историю недельных свечей для последующей нарезки по датам в браузере."""
-    w = weekly(df).copy()
+    w = weekly(df.dropna(subset=["Close"])).copy()
     w["ema20"] = w["Close"].ewm(span=20, adjust=False).mean()
     w["sma50"] = w["Close"].rolling(50).mean()
     w["sma200d"] = w["Close"].rolling(40).mean()
@@ -455,6 +468,8 @@ def build_full_weekly_candles(df):
 
     candles = []
     for idx, row in w.iterrows():
+        if pd.isna(row["Close"]):
+            continue
         candles.append({
             "iso": idx.strftime("%Y-%m-%d"),
             "d": idx.strftime("%d.%m.%y"),
@@ -462,7 +477,7 @@ def build_full_weekly_candles(df):
             "h": round(float(row["High"]), 2),
             "l": round(float(row["Low"]), 2),
             "c": round(float(row["Close"]), 2),
-            "v": int(row["Volume"]),
+            "v": int(row["Volume"]) if pd.notna(row["Volume"]) else 0,
             "vsma": int(row["vsma20"]) if pd.notna(row["vsma20"]) else None,
             "e20": round(float(row["ema20"]), 2) if pd.notna(row["ema20"]) else None,
             "s50": round(float(row["sma50"]), 2) if pd.notna(row["sma50"]) else None,
@@ -602,7 +617,8 @@ def breadth(rows):
     b["Status"] = [bulls, len(keys) - bulls]
     tci_plus = sum(r["tci_d"] == 1 for r in rows)
     tci_minus = sum(r["tci_d"] == -1 for r in rows)
-    tci_pos = (tci_plus - tci_minus) / len(rows) / 2 + 0.5
+    n_tot = max(1, len(rows))
+    tci_pos = (tci_plus - tci_minus) / n_tot / 2 + 0.5
     pos_avg = float(np.mean([r["pos52"] for r in rows]))
     return b, score, round(tci_pos, 4), round(pos_avg, 4), [tci_plus, len(rows) - tci_plus - tci_minus, tci_minus]
 
@@ -700,7 +716,11 @@ def main():
         d_iso = d_ts.strftime("%Y-%m-%d")
         d_ru = d_ts.strftime("%d.%m.%y")
 
-        sp500_rows = [slice_row(states[t], i) for t in sp500_active]
+        sp500_rows = []
+        for t in sp500_active:
+            row = slice_row(states[t], i)
+            if row is not None:
+                sp500_rows.append(row)
         assign_sctr_percentiles(sp500_rows)
 
         rank_tci = rank_table_at(sector_states, i, "tci_score")
@@ -711,10 +731,11 @@ def main():
         for t in WATCHLIST:
             if t in states:
                 w_item = slice_row(states[t], i)
-                w_item["sec_rank"] = sec_pos.get(t, 99)
-                for k in ("sctr_raw", "sctr", "atr", "entry", "stop", "target", "ma_vals", "hi52", "lo52"):
-                    w_item.pop(k, None)
-                watch.append(w_item)
+                if w_item is not None:
+                    w_item["sec_rank"] = sec_pos.get(t, 99)
+                    for k in ("sctr_raw", "sctr", "atr", "entry", "stop", "target", "ma_vals", "hi52", "lo52"):
+                        w_item.pop(k, None)
+                    watch.append(w_item)
 
         b, score, tci_pos, pos_avg, tci_counts = breadth(sp500_rows)
         ideas = pick_ideas_at(sp500_rows, states, i, rank_tci, demo=demo, limit=15)
