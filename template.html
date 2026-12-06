@@ -1,4 +1,3 @@
-HTML
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -32,7 +31,28 @@ HTML
   .calc label{display:flex;align-items:center;gap:6px;color:#444}
   .calc input{width:95px;padding:4px 8px;border:1px solid #ccc;border-radius:4px;font-size:13px}
   .badge{background:#eef3fc;color:#1a73e8;padding:2px 6px;border-radius:4px;font-weight:600;font-size:11px}
+  tr.clickable{cursor:pointer}
+  tr.clickable:hover{background:#f0f6ff}
   .note{font-size:12px;color:#777;margin-top:30px}
+
+  /* Модальное окно с недельным графиком */
+  .modal-bg{display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:1000;align-items:center;justify-content:center;padding:16px}
+  .modal-bg.open{display:flex}
+  .modal{background:#fff;border-radius:8px;max-width:960px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;box-shadow:0 12px 32px rgba(0,0,0,.22)}
+  .modal-hd{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #eee;padding-bottom:10px;margin-bottom:14px}
+  .modal-hd h3{margin:0;font-size:18px;font-weight:600}
+  .close-btn{background:none;border:none;font-size:24px;line-height:1;cursor:pointer;color:#666}
+  .close-btn:hover{color:#000}
+  .ma-sigs{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+  .ma-box{border:1px solid #e3e5e8;border-radius:6px;padding:8px 10px;text-align:center;background:#fafbfc}
+  .ma-box .lbl{font-size:12px;font-weight:600;color:#333;margin-bottom:4px;line-height:1.25}
+  .ma-box .vals{font-size:11px;color:#666;margin-top:4px}
+  .toggles{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-bottom:8px;align-items:center}
+  .toggles label{display:flex;align-items:center;gap:4px;cursor:pointer}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:2px}
+  .levels-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px;margin-top:12px;font-size:12px}
+  .lvl-item{background:#f8f9fa;border:1px solid #e6e8eb;border-radius:5px;padding:7px 10px;display:flex;justify-content:space-between}
+  @media(max-width:640px){.ma-sigs{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
 <body>
@@ -44,7 +64,7 @@ HTML
     <div><h2>Рейтинг TCI Range</h2><div class="card"><table id="rtci"></table></div></div>
     <div><h2>52-High/Low Range</h2><div class="card"><table id="r52"></table></div></div>
   </div>
-  <h2>Идеи на покупку (S&amp;P 500 — тренд + импульс)</h2>
+  <h2>Идеи на покупку (S&amp;P 500 — тренд + импульс, нажмите на строку для графика)</h2>
   <div class="card">
     <div class="calc">
       <label>Депозит ($): <input type="number" id="cap" value="10000" min="100" step="500"></label>
@@ -56,6 +76,26 @@ HTML
   <p class="note">TCI (Triple Cross Indicator): ↑ TCI+ — гистограмма MACD &gt; 0, RSI(13) &gt; RSI(65), PPO(12,26) &gt; PPO(55,80);
   ↓ TCI− — все три наоборот; • — нет сигнала. Уровни сделок: Вход = High + 0.05×ATR(14), Стоп = Вход − 1.5×ATR, Цель = Вход + 3.0×ATR (R/R 2:1). Данные: Yahoo Finance. Не является инвестиционной рекомендацией.</p>
 </div>
+
+<div class="modal-bg" id="modalBg">
+  <div class="modal">
+    <div class="modal-hd">
+      <h3 id="mTitle"></h3>
+      <button class="close-btn" id="mClose">&times;</button>
+    </div>
+    <div class="ma-sigs" id="mMaSigs"></div>
+    <div class="toggles">
+      <strong>Линии на графике:</strong>
+      <label><input type="checkbox" id="chkE20" checked><span class="dot" style="background:#f59e0b"></span> EMA 20 (нед.)</label>
+      <label><input type="checkbox" id="chkS50" checked><span class="dot" style="background:#2563eb"></span> SMA 50 (нед.)</label>
+      <label><input type="checkbox" id="chkS200" checked><span class="dot" style="background:#9333ea"></span> SMA 200 (дневн. / 40 нед.)</label>
+      <label><input type="checkbox" id="chkSup" checked><span class="dot" style="background:#0d9488"></span> Уровни поддержки и сделки</label>
+    </div>
+    <div id="mChart" style="width:100%;overflow-x:auto"></div>
+    <div class="levels-grid" id="mLevels"></div>
+  </div>
+</div>
+
 <script>
 const D = /*__DATA__*/null;
 const $ = id => document.getElementById(id);
@@ -116,12 +156,12 @@ function drawIdeas(){
     return;
   }
   $('ideas').innerHTML = '<tr><th>тикер</th><th>сектор (ранг)</th><th>цена</th><th>tci.d</th><th>ATR(14)</th><th>купить (Entry)</th><th>стоп (Stop)</th><th>продать (Target)</th><th>кол-во акций</th><th>сумма ($)</th></tr>' +
-    list.map(r => {
+    list.map((r, idx) => {
       const perShareRisk = r.entry - r.stop;
       const shares = perShareRisk > 0 ? Math.floor(riskUsd / perShareRisk) : 0;
       const posVal = (shares * r.entry).toFixed(0);
-      return `<tr>
-        <td class="sym">${r.symbol}</td>
+      return `<tr class="clickable" data-idx="${idx}" title="Нажмите, чтобы открыть недельный график и уровни">
+        <td class="sym">${r.symbol} 📈</td>
         <td><span class="badge">${r.sector}</span> #${r.sec_rank}</td>
         <td><span class="small ${r.chg_d>=0?'pos':'neg'}">${r.chg_d>=0?'+':''}${r.chg_d}%</span>${r.price}</td>
         <td>${tciIcon(r.tci_d)}</td>
@@ -133,7 +173,131 @@ function drawIdeas(){
         <td>$${posVal}</td>
       </tr>`;
     }).join('');
+  $('ideas').querySelectorAll('tr.clickable').forEach(tr => {
+    tr.addEventListener('click', () => openIdeaModal(list[Number(tr.dataset.idx)]));
+  });
 }
+
+let activeIdea = null;
+function openIdeaModal(item){
+  if(!item) return;
+  activeIdea = item;
+  const m = item.ma_vals || {};
+  $('mTitle').innerHTML = `${item.symbol} <span class="badge">${item.sector} #${item.sec_rank}</span> — Недельный график ($${item.price})`;
+  $('mMaSigs').innerHTML = `
+    <div class="ma-box"><div class="lbl">ema5<br>ema20</div>${arrow(item.ema5_20)}<div class="vals">${m.ema5} / ${m.ema20}</div></div>
+    <div class="ma-box"><div class="lbl">ema20<br>ema50</div>${arrow(item.ema20_50)}<div class="vals">${m.ema20} / ${m.ema50}</div></div>
+    <div class="ma-box"><div class="lbl">sma20<br>sma100</div>${arrow(item.sma20_100)}<div class="vals">${m.sma20} / ${m.sma100}</div></div>
+    <div class="ma-box"><div class="lbl">sma50<br>sma200</div>${arrow(item.sma50_200)}<div class="vals">${m.sma50} / ${m.sma200}</div></div>
+  `;
+  const ch = item.chart || {};
+  $('mLevels').innerHTML = `
+    <div class="lvl-item"><span>Вход (Entry):</span><b>$${item.entry}</b></div>
+    <div class="lvl-item"><span>Стоп (Stop):</span><b class="neg">$${item.stop}</b></div>
+    <div class="lvl-item"><span>Цель (Target):</span><b class="pos">$${item.target}</b></div>
+    <div class="lvl-item"><span>Поддержка 1 (6 нед.):</span><b>$${ch.sup1}</b></div>
+    <div class="lvl-item"><span>Поддержка 2 (16 нед.):</span><b>$${ch.sup2}</b></div>
+    <div class="lvl-item"><span>SMA 50 / SMA 200:</span><b>$${m.sma50} / $${m.sma200}</b></div>
+    <div class="lvl-item"><span>52-нед. мин / макс:</span><b>$${item.lo52} / $${item.hi52}</b></div>
+    <div class="lvl-item"><span>Сопротивление (16 нед.):</span><b>$${ch.res1}</b></div>
+  `;
+  renderWeeklySvg();
+  $('modalBg').classList.add('open');
+}
+
+function renderWeeklySvg(){
+  if(!activeIdea || !activeIdea.chart || !activeIdea.chart.candles) return;
+  const ch = activeIdea.chart;
+  const candles = ch.candles;
+  const showE20 = $('chkE20').checked;
+  const showS50 = $('chkS50').checked;
+  const showS200 = $('chkS200').checked;
+  const showSup = $('chkSup').checked;
+
+  const W = 900, H = 360, padL = 12, padR = 64, padT = 16, padB = 26;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+
+  let vals = [];
+  candles.forEach(c => {
+    vals.push(c.h, c.l);
+    if(showE20 && c.e20) vals.push(c.e20);
+    if(showS50 && c.s50) vals.push(c.s50);
+    if(showS200 && c.s200) vals.push(c.s200);
+  });
+  if(showSup) vals.push(activeIdea.stop, activeIdea.target, ch.sup1, ch.sup2);
+  let minP = Math.min(...vals), maxP = Math.max(...vals);
+  const margin = (maxP - minP) * 0.06 || 1;
+  minP -= margin; maxP += margin;
+
+  const yOf = p => padT + (maxP - p) / (maxP - minP) * plotH;
+  const step = plotW / candles.length;
+  const cw = Math.max(2, step * 0.62);
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:640px;height:auto;background:#fcfcfd;border:1px solid #e5e7eb;border-radius:6px">`;
+  // Горизонтальная сетка цен
+  for(let i = 0; i <= 5; i++){
+    const p = minP + (maxP - minP) * (i / 5);
+    const y = yOf(p).toFixed(1);
+    svg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#eceef2" stroke-width="1"/>`;
+    svg += `<text x="${W - padR + 6}" y="${Number(y) + 4}" font-size="11" fill="#666">$${p.toFixed(2)}</text>`;
+  }
+
+  // Горизонтальные уровни поддержки и сделки
+  if(showSup){
+    const hLines = [
+      {p: activeIdea.target, col: '#16a34a', dash: '4,3', lbl: `Цель ${activeIdea.target}`},
+      {p: activeIdea.entry,  col: '#2563eb', dash: '2,2', lbl: `Вход ${activeIdea.entry}`},
+      {p: activeIdea.stop,   col: '#dc2626', dash: '4,3', lbl: `Стоп ${activeIdea.stop}`},
+      {p: ch.sup1,           col: '#0d9488', dash: '5,3', lbl: `Подд.1 ${ch.sup1}`},
+      {p: ch.sup2,           col: '#0f766e', dash: '5,3', lbl: `Подд.2 ${ch.sup2}`},
+    ];
+    hLines.forEach(ln => {
+      if(!ln.p) return;
+      const y = yOf(ln.p).toFixed(1);
+      svg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${ln.col}" stroke-width="1.2" stroke-dasharray="${ln.dash}"/>`;
+      svg += `<text x="${padL + 4}" y="${Number(y) - 3}" font-size="10" fill="${ln.col}" font-weight="600">${ln.lbl}</text>`;
+    });
+  }
+
+  // Свечи и даты
+  candles.forEach((c, i) => {
+    const x = padL + i * step + step / 2;
+    const up = c.c >= c.o;
+    const col = up ? '#2e9e5b' : '#e5534b';
+    const yH = yOf(c.h).toFixed(1), yL = yOf(c.l).toFixed(1);
+    const yTop = yOf(Math.max(c.o, c.c)).toFixed(1);
+    const bodyH = Math.max(1.5, Math.abs(yOf(c.o) - yOf(c.c))).toFixed(1);
+    svg += `<line x1="${x.toFixed(1)}" y1="${yH}" x2="${x.toFixed(1)}" y2="${yL}" stroke="${col}" stroke-width="1.2"/>`;
+    svg += `<rect x="${(x - cw/2).toFixed(1)}" y="${yTop}" width="${cw.toFixed(1)}" height="${bodyH}" fill="${col}"/>`;
+    if(i % 15 === 0){
+      svg += `<text x="${x.toFixed(1)}" y="${H - 8}" font-size="10" fill="#777" text-anchor="middle">${c.d}</text>`;
+    }
+  });
+
+  // Линии скользящих средних
+  const drawMa = (key, col) => {
+    let pts = [];
+    candles.forEach((c, i) => {
+      if(c[key] !== null && c[key] !== undefined){
+        const x = (padL + i * step + step / 2).toFixed(1);
+        pts.push(`${x},${yOf(c[key]).toFixed(1)}`);
+      }
+    });
+    if(pts.length > 1){
+      svg += `<polyline fill="none" stroke="${col}" stroke-width="1.7" points="${pts.join(' ')}"/>`;
+    }
+  };
+  if(showE20) drawMa('e20', '#f59e0b');
+  if(showS50) drawMa('s50', '#2563eb');
+  if(showS200) drawMa('s200', '#9333ea');
+
+  svg += `</svg>`;
+  $('mChart').innerHTML = svg;
+}
+
+$('mClose').addEventListener('click', () => $('modalBg').classList.remove('open'));
+$('modalBg').addEventListener('click', e => { if(e.target === $('modalBg')) $('modalBg').classList.remove('open'); });
+['chkE20','chkS50','chkS200','chkSup'].forEach(id => $(id).addEventListener('change', renderWeeklySvg));
 
 $('asof').textContent=D.asof;
 $('status').textContent=D.status;
