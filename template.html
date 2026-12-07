@@ -6,7 +6,7 @@
 <title>Market Dashboard</title>
 <style>
   body{font-family:Segoe UI,Arial,sans-serif;margin:0;background:#f6f7f9;color:#222}
-  .wrap{max-width:1480px;margin:0 auto;padding:20px}
+  .wrap{max-width:1520px;margin:0 auto;padding:20px}
   h2{font-weight:500;margin:28px 0 12px}
   .card{background:#fff;border:1px solid #e3e5e8;border-radius:6px;padding:16px;overflow-x:auto}
 
@@ -26,11 +26,14 @@
 
   /* Портфель / Мои сделки */
   .pf-top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:12px}
-  .pf-stats{display:flex;flex-wrap:wrap;gap:14px;font-size:13px}
+  .pf-stats{display:flex;flex-wrap:wrap;gap:10px;font-size:13px}
   .pf-stat{background:#f8fafc;border:1px solid #e2e8f0;border-radius:5px;padding:6px 11px}
   .pf-stat span{color:#64748b;font-size:11px;display:block}
   .pf-stat b{font-size:14px;color:#0f172a}
+  .pf-stat.warn-box{background:#fef2f2;border-color:#fca5a5}
   .pf-actions{display:flex;flex-wrap:wrap;gap:6px}
+  .pf-sector-bar{margin-bottom:12px;padding:8px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:5px;font-size:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .pf-sector-bar.skew-warn{background:#fffbeb;border-color:#f59e0b;color:#92400e}
   .pf-form{display:none;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:12px;margin-bottom:14px}
   .pf-form.open{display:block}
   .pf-form-grid{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
@@ -52,6 +55,12 @@
   .act-btn.del{color:#b91c1c;border-color:#fecaca}
   .hist-box{margin-top:12px;font-size:12.5px}
   .hist-box summary{cursor:pointer;font-weight:600;color:#475569;padding:4px 0}
+
+  /* Бейджи отчётности */
+  .earn-badge{padding:2px 5px;border-radius:3px;font-weight:600;font-size:10.5px;display:inline-block;white-space:nowrap}
+  .earn-danger{background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5}
+  .earn-warn{background:#fef3c7;color:#b45309;border:1px solid #fcd34d}
+  .earn-ok{background:#f1f5f9;color:#475569;border:1px solid #cbd5e1}
 
   table{border-collapse:collapse;width:100%;font-size:13px}
   th{font-weight:600;font-size:11px;color:#555;cursor:pointer;user-select:none;padding:6px 5px;border-bottom:2px solid #ddd;white-space:nowrap}
@@ -110,19 +119,23 @@
   tr.clickable:hover{background:#f0f6ff}
   .note{font-size:12px;color:#777;margin-top:30px}
 
-  /* Модальное окно с недельным графиком */
+  /* Модальное окно с графиком и переключателем Неделя/День */
   .modal-bg{display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:1000;align-items:center;justify-content:center;padding:16px}
   .modal-bg.open{display:flex}
-  .modal{background:#fff;border-radius:8px;max-width:960px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;box-shadow:0 12px 32px rgba(0,0,0,.22)}
+  .modal{background:#fff;border-radius:8px;max-width:980px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;box-shadow:0 12px 32px rgba(0,0,0,.22)}
   .modal-hd{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #eee;padding-bottom:10px;margin-bottom:14px;gap:10px}
-  .modal-hd h3{margin:0;font-size:18px;font-weight:600;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+  .modal-hd h3{margin:0;font-size:17px;font-weight:600;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
   .close-btn{background:none;border:none;font-size:24px;line-height:1;cursor:pointer;color:#666}
   .close-btn:hover{color:#000}
   .ma-sigs{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
   .ma-box{border:1px solid #e3e5e8;border-radius:6px;padding:8px 10px;text-align:center;background:#fafbfc}
   .ma-box .lbl{font-size:12px;font-weight:600;color:#333;margin-bottom:4px;line-height:1.25}
   .ma-box .vals{font-size:11px;color:#666;margin-top:4px}
-  .toggles{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-bottom:8px;align-items:center}
+  .chart-ctrl-bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px}
+  .tf-switch{display:inline-flex;border:1px solid #cbd5e1;border-radius:5px;overflow:hidden;background:#f8fafc}
+  .tf-btn{padding:5px 12px;border:none;background:transparent;font-size:12px;font-weight:600;color:#475569;cursor:pointer}
+  .tf-btn.active{background:#1a73e8;color:#fff}
+  .toggles{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;align-items:center}
   .toggles label{display:flex;align-items:center;gap:4px;cursor:pointer}
   .dot{display:inline-block;width:10px;height:10px;border-radius:2px}
   .levels-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px;margin-top:12px;font-size:12px}
@@ -174,6 +187,8 @@
         <input type="file" id="pfFileInput" accept=".json" style="display:none">
       </div>
     </div>
+
+    <div id="pfSectorBar"></div>
 
     <div class="pf-form" id="pfForm">
       <div class="pf-form-grid">
@@ -227,7 +242,7 @@
   <p class="note">TCI (Triple Cross Indicator): ↑ TCI+ — гистограмма MACD &gt; 0, RSI(13) &gt; RSI(65), PPO(12,26) &gt; PPO(55,80);
   ↓ TCI− — все три наоборот; • — нет сигнала. Капитализация: Large Cap (&gt; $10 млрд), Mid Cap ($2–10 млрд), Small Cap ($300 млн – $2 млрд), Micro Cap ($50–300 млн).
   SCTR (0–99.9) — рейтинг относительной технической силы по методике StockCharts внутри S&amp;P 500.
-  RVOL — отношение дневного объёма к среднему за 20 дней; CMF(20) — денежный поток Чайкина.
+  Отчёт (Earnings) — дата ближайшей квартальной отчётности; при сроке ≤ 7 торг. дней высок риск ночного гэпа мимо стопа.
   Уровни сделок: Вход = High + 0.05×ATR(14), Стоп = Вход − 1.5×ATR, Цель = Вход + 3.0×ATR (R/R 2:1). Данные: Yahoo Finance. Не является инвестиционной рекомендацией.</p>
 </div>
 
@@ -238,13 +253,18 @@
       <button class="close-btn" id="mClose">&times;</button>
     </div>
     <div class="ma-sigs" id="mMaSigs"></div>
-    <div class="toggles">
-      <strong>Линии на графике:</strong>
-      <label><input type="checkbox" id="chkE20" checked><span class="dot" style="background:#f59e0b"></span> EMA 20 (нед.)</label>
-      <label><input type="checkbox" id="chkS50" checked><span class="dot" style="background:#2563eb"></span> SMA 50 (нед.)</label>
-      <label><input type="checkbox" id="chkS200" checked><span class="dot" style="background:#9333ea"></span> SMA 200 (дневн. / 40 нед.)</label>
-      <label><input type="checkbox" id="chkSup" checked><span class="dot" style="background:#0d9488"></span> Уровни поддержки и сделки</label>
-      <label><input type="checkbox" id="chkVol" checked><span class="dot" style="background:#64748b"></span> Объёмы (нед. + SMA 20)</label>
+    <div class="chart-ctrl-bar">
+      <div class="tf-switch" role="group" aria-label="Таймфрейм графика">
+        <button type="button" class="tf-btn active" id="btnTfWeekly">Недельный</button>
+        <button type="button" class="tf-btn" id="btnTfDaily">Дневной</button>
+      </div>
+      <div class="toggles">
+        <label><input type="checkbox" id="chkE20" checked><span class="dot" style="background:#f59e0b"></span> <span id="lblE20">EMA 20 (нед.)</span></label>
+        <label><input type="checkbox" id="chkS50" checked><span class="dot" style="background:#2563eb"></span> <span id="lblS50">SMA 50 (нед.)</span></label>
+        <label><input type="checkbox" id="chkS200" checked><span class="dot" style="background:#9333ea"></span> <span id="lblS200">SMA 200 (дневн. / 40 нед.)</span></label>
+        <label><input type="checkbox" id="chkSup" checked><span class="dot" style="background:#0d9488"></span> Уровни и сделка</label>
+        <label><input type="checkbox" id="chkVol" checked><span class="dot" style="background:#64748b"></span> Объёмы</label>
+      </div>
     </div>
     <div id="mChart" style="width:100%;overflow-x:auto"></div>
     <div class="levels-grid" id="mLevels"></div>
@@ -258,6 +278,7 @@ const LATEST_ISO = RAW.latest;
 const UNIVERSE = RAW.universe || {};
 let currentIso = LATEST_ISO;
 let D = RAW.snapshots[currentIso];
+let chartTimeframe = 'weekly'; // 'weekly' | 'daily'
 
 const $ = id => document.getElementById(id);
 const fmtVol = v => v>=1e9?(v/1e9).toFixed(2)+'B':v>=1e6?(v/1e6).toFixed(2)+'M':(v/1e3).toFixed(2)+'K';
@@ -267,6 +288,18 @@ const icon = t => ({sun:'☀️',cloud:'☁️',rain:'🌧️'})[t];
 const pct = v => `<span class="${v>=0?'pos':'neg'}">${v>=0?'+':''}${v.toFixed(2)}%</span>`;
 const fmtPctPlain = v => `${v>=0?'+':''}${v.toFixed(2)}%`;
 const fmtIsoRu = iso => { if(!iso || !iso.includes('-')) return iso || '-'; const [y,m,d] = iso.split('-'); return `${d}.${m}.${y.slice(2)}`; };
+const fmtIsoShort = iso => { if(!iso || !iso.includes('-')) return iso || '-'; const [,m,d] = iso.split('-'); return `${d}.${m}`; };
+
+function fmtEarningsBadge(iso, days){
+  if(!iso) return '<span style="color:#999">-</span>';
+  const dStr = fmtIsoShort(iso);
+  if(days === null || days === undefined){
+    return `<span class="earn-badge earn-ok">${dStr}</span>`;
+  }
+  const cls = days <= 7 ? 'earn-danger' : (days <= 14 ? 'earn-warn' : 'earn-ok');
+  const dayTxt = days === 0 ? 'сегодня!' : `${days} дн.`;
+  return `<span class="earn-badge ${cls}" title="Дата квартального отчёта: ${fmtIsoRu(iso)} (через ${days} торг. дн.)">${dStr}<span class="small">${dayTxt}</span></span>`;
+}
 
 function resolveNearestTradingDate(targetIso){
   if(!DATES.length) return LATEST_ISO;
@@ -339,9 +372,7 @@ function saveTrades(list){
 
 function getStockSnapshotForPortfolio(sym){
   const s = sym.toUpperCase().trim();
-  // В актуальном режиме берём из полного справочника UNIVERSE (все S&P 500 + ETF)
   if(currentIso === LATEST_ISO && UNIVERSE[s]) return UNIVERSE[s];
-  // В режиме истории ищем в срезе идей или watch, иначе берём актуальный UNIVERSE как ориентир
   const fromIdeas = (D.ideas || []).find(x => x.symbol === s);
   if(fromIdeas) return fromIdeas;
   const fromWatch = (D.watch || []).find(x => x.symbol === s);
@@ -377,7 +408,15 @@ function evaluateTradeRecommendation(trade, mkt){
       reason: `Цена ушла ниже SMA50 ($${mkt.ma_vals.sma50}) при медвежьем импульсе tci.d ↓`
     };
   }
-  // 3. Достигнута цель и импульс затухает
+  // 3. Близкий квартальный отчёт при малой подушке прибыли
+  if(mkt.earn_days !== null && mkt.earn_days !== undefined && mkt.earn_days <= 5 && rMult < 1.5){
+    return {
+      cls: 'rec-be',
+      label: `ОТЧЁТ (${mkt.earn_days} дн.)`,
+      reason: `Отчёт ${fmtIsoShort(mkt.earnings)} — подушка +${rMult.toFixed(1)}R мала, риск гэпа мимо стопа`
+    };
+  }
+  // 4. Достигнута цель и импульс затухает
   if(target && cur >= target && (!mkt.ema5_20 || mkt.tci_d === -1)){
     return {
       cls: 'rec-sell',
@@ -385,7 +424,7 @@ function evaluateTradeRecommendation(trade, mkt){
       reason: `Цель $${target.toFixed(2)} взята, краткосрочный импульс замедляется`
     };
   }
-  // 4. Пора перенести стоп в безубыток
+  // 5. Пора перенести стоп в безубыток
   if(rMult >= 1.0 && stop && stop < entry){
     return {
       cls: 'rec-be',
@@ -393,7 +432,7 @@ function evaluateTradeRecommendation(trade, mkt){
       reason: `Прибыль +${rMult.toFixed(1)}R — перенесите стоп на цену покупки $${entry.toFixed(2)}`
     };
   }
-  // 5. Предупреждение о локальной слабости при сохранении основного тренда
+  // 6. Предупреждение о локальной слабости при сохранении основного тренда
   if(mkt.tci_d === -1 && !mkt.ema5_20){
     return {
       cls: 'rec-be',
@@ -401,7 +440,7 @@ function evaluateTradeRecommendation(trade, mkt){
       reason: `Краткосрочный откат (tci.d ↓), но тренд выше SMA50 и стоп $${stop ? stop.toFixed(2) : '-'} не задет`
     };
   }
-  // 6. Всё в порядке — держим по тренду
+  // 7. Всё в порядке — держим по тренду
   const targetNote = target && cur >= target ? `Цель $${target.toFixed(2)} превышена, тренд сильный — можно тралить стоп` : `Аптренд и импульс сохраняются, стоп $${stop ? stop.toFixed(2) : '-'}`;
   return {
     cls: 'rec-hold',
@@ -426,17 +465,35 @@ function drawPortfolio(){
   const allTrades = loadTrades();
   const openTrades = allTrades.filter(t => t.status !== 'closed');
   const closedTrades = allTrades.filter(t => t.status === 'closed');
+  const cap = parseFloat($('cap').value) || 0;
 
   let totalInvested = 0;
   let totalCurrent = 0;
+  let totalStopRiskUsd = 0;
+  const sectorInvested = {};
+  const sectorCounts = {};
+
   openTrades.forEach(t => {
     const mkt = getStockSnapshotForPortfolio(t.symbol);
     const curP = mkt ? mkt.price : t.entry;
-    totalInvested += t.entry * t.shares;
+    const inv = t.entry * t.shares;
+    totalInvested += inv;
     totalCurrent += curP * t.shares;
+
+    // Суммарный риск под активными стопами (если стоп >= цены входа, риск равен 0)
+    const activeStop = t.stop !== null && t.stop !== undefined ? t.stop : (t.entry * 0.95);
+    const posRisk = Math.max(0, (t.entry - activeStop) * t.shares);
+    totalStopRiskUsd += posRisk;
+
+    const sec = (mkt && mkt.sector && mkt.sector !== '-') ? mkt.sector : 'Прочее';
+    sectorInvested[sec] = (sectorInvested[sec] || 0) + inv;
+    sectorCounts[sec] = (sectorCounts[sec] || 0) + 1;
   });
+
   const unrealUsd = totalCurrent - totalInvested;
   const unrealPct = totalInvested > 0 ? (unrealUsd / totalInvested) * 100 : 0;
+  const riskOfCapPct = cap > 0 ? (totalStopRiskUsd / cap) * 100 : 0;
+  const highRiskCls = riskOfCapPct > 5.0 ? 'warn-box' : '';
 
   let realUsd = 0;
   closedTrades.forEach(t => {
@@ -447,14 +504,36 @@ function drawPortfolio(){
     <div class="pf-stat"><span>Открыто позиций</span><b>${openTrades.length}</b></div>
     <div class="pf-stat"><span>Вложено</span><b>$${totalInvested.toFixed(0)}</b></div>
     <div class="pf-stat"><span>Текущая стоимость</span><b>$${totalCurrent.toFixed(0)}</b></div>
+    <div class="pf-stat ${highRiskCls}" title="Сумма потенциального убытка при одновременном срабатывании всех текущих стопов"><span>Риск под стопами</span><b class="${riskOfCapPct>5?'neg':''}">$${totalStopRiskUsd.toFixed(0)} (${riskOfCapPct.toFixed(1)}%)</b></div>
     <div class="pf-stat"><span>Открытый результат</span><b class="${unrealUsd>=0?'pos':'neg'}">${unrealUsd>=0?'+':''}$${unrealUsd.toFixed(0)} (${unrealPct>=0?'+':''}${unrealPct.toFixed(2)}%)</b></div>
     <div class="pf-stat"><span>Закрыто (история)</span><b class="${realUsd>=0?'pos':'neg'}">${realUsd>=0?'+':''}$${realUsd.toFixed(0)}</b></div>
   `;
 
+  // Панель контроля концентрации по секторам
+  if(openTrades.length && totalInvested > 0){
+    const secEntries = Object.entries(sectorInvested).sort((a, b) => b[1] - a[1]);
+    const secTags = secEntries.map(([sec, val]) => {
+      const share = (val / totalInvested) * 100;
+      const cnt = sectorCounts[sec] || 1;
+      return `<span class="badge">${sec}</span> <b>${share.toFixed(0)}%</b> (${cnt} шт.)`;
+    }).join(' &nbsp;|&nbsp; ');
+
+    const [topSec, topVal] = secEntries[0];
+    const topShare = (topVal / totalInvested) * 100;
+    const topCnt = sectorCounts[topSec] || 1;
+    const hasSkew = (openTrades.length >= 2 && topShare > 40) || topCnt >= 3;
+
+    $('pfSectorBar').innerHTML = hasSkew
+      ? `<div class="pf-sector-bar skew-warn"><b>⚠️ Перекос по секторам:</b> ${secTags} — в секторе <b>${topSec}</b> сосредоточено <b>${topShare.toFixed(0)}%</b> вложений (${topCnt} поз.). Для диверсификации новые покупки лучше искать в других лидирующих отраслях.</div>`
+      : `<div class="pf-sector-bar"><b>Распределение по секторам:</b> ${secTags}</div>`;
+  } else {
+    $('pfSectorBar').innerHTML = '';
+  }
+
   if(!openTrades.length){
     $('pfTable').innerHTML = '<tr><td style="color:#64748b;padding:12px">У вас пока нет открытых сделок. Нажмите <b>«+ Купил»</b> в таблице идей ниже или <b>«+ Добавить сделку»</b> сверху.</td></tr>';
   } else {
-    $('pfTable').innerHTML = '<tr><th>тикер / дата</th><th>куплено</th><th>тек. цена</th><th>прибыль / R</th><th>tci.d</th><th>tci.w</th><th>ema5<br>ema20</th><th>ema20<br>ema50</th><th>sma20<br>sma100</th><th>sma50<br>sma200</th><th>trend<br>Д / Н</th><th>RVOL</th><th>стоп / цель</th><th>рекомендация</th><th>действия</th></tr>' +
+    $('pfTable').innerHTML = '<tr><th>тикер / дата</th><th>сектор</th><th>отчёт</th><th>куплено</th><th>тек. цена</th><th>прибыль / R</th><th>tci.d</th><th>tci.w</th><th>ema5<br>ema20</th><th>ema20<br>ema50</th><th>sma20<br>sma100</th><th>sma50<br>sma200</th><th>trend<br>Д / Н</th><th>RVOL</th><th>стоп / цель</th><th>рекомендация</th><th>действия</th></tr>' +
       openTrades.map(t => {
         const mkt = getStockSnapshotForPortfolio(t.symbol);
         const curP = mkt ? mkt.price : t.entry;
@@ -478,8 +557,10 @@ function drawPortfolio(){
           <td class="${(mkt.rvol||1)>=1.2?'pos':'neu'}"><b>${(mkt.rvol||1).toFixed(2)}x</b></td>
         ` : '<td colspan="8" style="color:#999">нет данных</td>';
 
-        return `<tr class="clickable" data-tid="${t.id}" title="Нажмите, чтобы открыть недельный график с вашими уровнями сделки">
+        return `<tr class="clickable" data-tid="${t.id}" title="Нажмите, чтобы открыть график с вашими уровнями сделки">
           <td class="sym">${t.symbol} 📈<span class="desc">${fmtIsoRu(t.date)}</span></td>
+          <td>${mkt && mkt.sector ? `<span class="badge">${mkt.sector}</span>` : '-'}</td>
+          <td>${mkt ? fmtEarningsBadge(mkt.earnings, mkt.earn_days) : '-'}</td>
           <td><b>$${t.entry.toFixed(2)}</b> × ${t.shares}<span class="desc">$${invested.toFixed(0)}</span></td>
           <td><span class="small ${chgD>=0?'pos':'neg'}">${chgD>=0?'+':''}${chgD}%</span><b>$${curP.toFixed(2)}</b></td>
           <td class="${pnlUsd>=0?'pos':'neg'}"><b>${pnlUsd>=0?'+':''}$${pnlUsd.toFixed(0)}</b> (${pnlPct>=0?'+':''}${pnlPct.toFixed(1)}%)<span class="small"><b>${rVal>=0?'+':''}${rVal.toFixed(2)}R</b></span></td>
@@ -957,16 +1038,17 @@ function drawIdeas(){
     $('ideasAnalysis').innerHTML = '';
     return;
   }
-  $('ideas').innerHTML = '<tr><th>тикер</th><th>сектор</th><th>капитал-ция</th><th>SCTR</th><th>фигура</th><th>плюсы и минусы</th><th>почему всё-таки покупать</th><th>цена</th><th>tci.d</th><th>ema5<br>ema20</th><th>ema20<br>ema50</th><th>sma20<br>sma100</th><th>sma50<br>sma200</th><th>RVOL</th><th>ATR</th><th>купить</th><th>стоп</th><th>цель</th><th>акций</th><th>сумма</th><th>сделка</th></tr>' +
+  $('ideas').innerHTML = '<tr><th>тикер</th><th>сектор</th><th>отчёт</th><th>капитал-ция</th><th>SCTR</th><th>фигура</th><th>плюсы и минусы</th><th>почему всё-таки покупать</th><th>цена</th><th>tci.d</th><th>ema5<br>ema20</th><th>ema20<br>ema50</th><th>sma20<br>sma100</th><th>sma50<br>sma200</th><th>RVOL</th><th>ATR</th><th>купить</th><th>стоп</th><th>цель</th><th>акций</th><th>сумма</th><th>сделка</th></tr>' +
     list.map((r, idx) => {
       const perShareRisk = r.entry - r.stop;
       const shares = perShareRisk > 0 ? Math.floor(riskUsd / perShareRisk) : 0;
       const posVal = (shares * r.entry).toFixed(0);
       const rvolVal = r.rvol || 1.0;
       const rvolCls = rvolVal >= 1.2 ? 'pos' : (rvolVal < 0.75 ? 'neg' : 'neu');
-      return `<tr class="clickable" data-idx="${idx}" title="Нажмите, чтобы открыть недельный график на ${D.asof}">
+      return `<tr class="clickable" data-idx="${idx}" title="Нажмите, чтобы открыть график на ${D.asof}">
         <td class="sym">${r.symbol} 📈</td>
         <td><span class="badge">${r.sector}</span> #${r.sec_rank}</td>
+        <td>${fmtEarningsBadge(r.earnings, r.earn_days)}</td>
         <td>${fmtMarketCap(r.market_cap)}</td>
         <td>${fmtSctr(r.sctr, r.symbol)}</td>
         <td class="pat-col">${fmtPatterns(r.patterns)}</td>
@@ -1010,12 +1092,12 @@ function drawIdeas(){
 
   const withTci = list.filter(r => r.tci_d === 1).length;
   const highVol = list.filter(r => (r.rvol || 0) >= 1.15).length;
-  const highSctr = list.filter(r => (r.sctr || 0) >= 80).length;
+  const nearEarn = list.filter(r => r.earn_days !== null && r.earn_days !== undefined && r.earn_days <= 7).length;
   $('ideasAnalysis').innerHTML = `
-    <div class="summary-title">Как работать со списком идей на ${D.asof} и учитывать минусы:</div>
+    <div class="summary-title">Как работать со списком идей на ${D.asof} и учитывать риски:</div>
     <ul class="ins-list">
-      <li><b>Качество отбора:</b> все <b>${list.length}</b> бумаг находятся в подтверждённом недельном аптренде выше <code>SMA 50</code> и <code>SMA 200</code> в лидирующих секторах; из них <b>${withTci}</b> имеют активный импульс <code>tci.d+</code>, <b>${highSctr}</b> — высокий рейтинг <code>SCTR ≥ 80</code>, а <b>${highVol}</b> — повышенный объём <code>RVOL ≥ 1.15x</code>.</li>
-      <li><b>Почему не стоит покупать «с рынка» при наличии минусов:</b> если у тикера в минусах указаны <code>нет сигнала tci.d</code> или <code>слабый RVOL</code>, значит акция ещё находится внутри фигуры сжатия и не получила притока крупного капитала. Отложенная заявка <b>купить (Entry)</b> страхует вас: она сработает только в момент, когда покупатели действительно пробьют уровень вверх.</li>
+      <li><b>Качество отбора:</b> все <b>${list.length}</b> бумаг находятся в подтверждённом недельном аптренде выше <code>SMA 50</code> и <code>SMA 200</code> в лидирующих секторах; из них <b>${withTci}</b> имеют активный импульс <code>tci.d+</code>, а <b>${highVol}</b> — повышенный объём <code>RVOL ≥ 1.15x</code>.${nearEarn ? ` Внимание: у <b>${nearEarn}</b> бумаг квартальный отчёт выйдет в ближайшие 7 торговых дней.` : ''}</li>
+      <li><b>Фильтр по отчётности и пробою:</b> не открывайте новые сделки со стопом, если до квартального отчёта осталось <b>≤ 7 торговых дней</b> — ночной гэп после публикации может пробить стоп-лосс с проскальзыванием. В остальных бумагах отложенный ордер <b>купить (Entry)</b> защищает от фальстарта, пока цена не пробьёт уровень вверх.</li>
     </ul>
   `;
 }
@@ -1023,22 +1105,26 @@ function drawIdeas(){
 let activeIdea = null;
 let activeChartSlice = null;
 
-function buildHistoricalChartSlice(sym, asOfIso){
-  const rawArr = (RAW.charts && RAW.charts[sym]) ? RAW.charts[sym] : [];
-  // Поддержка компактного формата массива [iso, d, o, h, l, c, v, vsma, e20, s50, s200]
+function buildHistoricalChartSlice(sym, asOfIso, tf){
+  const sourceDict = (tf === 'daily' && RAW.dcharts && RAW.dcharts[sym]) ? RAW.dcharts : RAW.charts;
+  const rawArr = (sourceDict && sourceDict[sym]) ? sourceDict[sym] : [];
   const allCandles = rawArr.map(row => Array.isArray(row) ? ({
     iso: row[0], d: row[1], o: row[2], h: row[3], l: row[4], c: row[5],
     v: row[6], vsma: row[7], e20: row[8], s50: row[9], s200: row[10]
   }) : row);
 
   const valid = allCandles.filter(c => c.iso <= asOfIso);
-  const candles = valid.slice(-95);
+  const limitBars = tf === 'daily' ? 115 : 95;
+  const candles = valid.slice(-limitBars);
   if(!candles.length) return {candles: [], sup1: 0, sup2: 0, res1: 0};
-  const last6 = candles.slice(-6);
-  const last16 = candles.slice(-16);
-  const sup1 = Math.min(...last6.map(c => c.l));
-  const sup2 = Math.min(...last16.map(c => c.l));
-  const res1 = Math.max(...last16.map(c => c.h));
+
+  const shortWin = tf === 'daily' ? 20 : 6;
+  const longWin = tf === 'daily' ? 60 : 16;
+  const lastShort = candles.slice(-shortWin);
+  const lastLong = candles.slice(-longWin);
+  const sup1 = Math.min(...lastShort.map(c => c.l));
+  const sup2 = Math.min(...lastLong.map(c => c.l));
+  const res1 = Math.max(...lastLong.map(c => c.h));
   return {
     candles,
     sup1: Number(sup1.toFixed(2)),
@@ -1047,16 +1133,38 @@ function buildHistoricalChartSlice(sym, asOfIso){
   };
 }
 
+function updateTfButtons(){
+  const isDaily = chartTimeframe === 'daily';
+  $('btnTfWeekly').classList.toggle('active', !isDaily);
+  $('btnTfDaily').classList.toggle('active', isDaily);
+  $('lblE20').textContent = isDaily ? 'EMA 20 (дн.)' : 'EMA 20 (нед.)';
+  $('lblS50').textContent = isDaily ? 'SMA 50 (дн.)' : 'SMA 50 (нед.)';
+  $('lblS200').textContent = isDaily ? 'SMA 200 (дн.)' : 'SMA 200 (дневн. / 40 нед.)';
+}
+
 function openIdeaModal(item){
   if(!item) return;
   activeIdea = item;
-  activeChartSlice = buildHistoricalChartSlice(item.symbol, currentIso);
+  updateTfButtons();
+  refreshModalContent();
+  $('modalBg').classList.add('open');
+}
+
+function refreshModalContent(){
+  if(!activeIdea) return;
+  const item = activeIdea;
+  const isDaily = chartTimeframe === 'daily';
+  activeChartSlice = buildHistoricalChartSlice(item.symbol, currentIso, chartTimeframe);
+
   const m = item.ma_vals || {};
   const patHtml = (item.patterns && item.patterns.length)
     ? item.patterns.map(p => `<span class="pat-badge">${p.name}</span>`).join(' ')
     : '';
   const tagPf = item.isPortfolioTrade ? ' <span class="rec-badge rec-hold">Моя сделка</span>' : '';
-  $('mTitle').innerHTML = `${item.symbol}${tagPf} <span class="badge">${item.sector} #${item.sec_rank}</span> ${fmtSctr(item.sctr, item.symbol)} ${patHtml} — Недельный график на ${D.asof} ($${item.price})`;
+  const earnHtml = item.earnings ? ` ${fmtEarningsBadge(item.earnings, item.earn_days)}` : '';
+  const tfLabel = isDaily ? 'Дневной график' : 'Недельный график';
+
+  $('mTitle').innerHTML = `${item.symbol}${tagPf} <span class="badge">${item.sector} #${item.sec_rank}</span> ${fmtSctr(item.sctr, item.symbol)}${earnHtml} ${patHtml} — ${tfLabel} на ${D.asof} ($${item.price})`;
   $('mMaSigs').innerHTML = `
     <div class="ma-box"><div class="lbl">ema5<br>ema20</div>${arrow(item.ema5_20)}<div class="vals">${m.ema5} / ${m.ema20}</div></div>
     <div class="ma-box"><div class="lbl">ema20<br>ema50</div>${arrow(item.ema20_50)}<div class="vals">${m.ema20} / ${m.ema50}</div></div>
@@ -1067,23 +1175,26 @@ function openIdeaModal(item){
   const cmfVal = item.cmf !== undefined ? item.cmf : 0;
   const cmfCls = cmfVal > 0.05 ? 'pos' : (cmfVal < -0.05 ? 'neg' : '');
   const rvolVal = item.rvol || 1.0;
+  const sup1Lbl = isDaily ? 'Поддержка 1 (20 дн.):' : 'Поддержка 1 (6 нед.):';
+  const sup2Lbl = isDaily ? 'Поддержка 2 (60 дн.):' : 'Поддержка 2 (16 нед.):';
+  const res1Lbl = isDaily ? 'Сопротивление (60 дн.):' : 'Сопротивление (16 нед.):';
+
   $('mLevels').innerHTML = `
     <div class="lvl-item"><span>${item.isPortfolioTrade ? 'Цена покупки:' : 'Вход (Entry):'}</span><b>$${item.entry}</b></div>
     <div class="lvl-item"><span>Стоп (Stop):</span><b class="neg">$${item.stop}</b></div>
     <div class="lvl-item"><span>Цель (Target):</span><b class="pos">$${item.target}</b></div>
-    <div class="lvl-item"><span>Поддержка 1 (6 нед.):</span><b>$${ch.sup1}</b></div>
-    <div class="lvl-item"><span>Поддержка 2 (16 нед.):</span><b>$${ch.sup2}</b></div>
+    <div class="lvl-item"><span>${sup1Lbl}</span><b>$${ch.sup1}</b></div>
+    <div class="lvl-item"><span>${sup2Lbl}</span><b>$${ch.sup2}</b></div>
     <div class="lvl-item"><span>SMA 50 / SMA 200:</span><b>$${m.sma50} / $${m.sma200}</b></div>
     <div class="lvl-item"><span>52-нед. мин / макс:</span><b>$${item.lo52} / $${item.hi52}</b></div>
-    <div class="lvl-item"><span>Сопротивление (16 нед.):</span><b>$${ch.res1}</b></div>
+    <div class="lvl-item"><span>${res1Lbl}</span><b>$${ch.res1}</b></div>
     <div class="lvl-item"><span>RVOL / Оборот (20д):</span><b>${rvolVal.toFixed(2)}x / $${item.dollar_vol || '-'}M</b></div>
     <div class="lvl-item"><span>Денежный поток CMF(20):</span><b class="${cmfCls}">${cmfVal > 0 ? '+' : ''}${cmfVal.toFixed(2)}</b></div>
   `;
-  renderWeeklySvg();
-  $('modalBg').classList.add('open');
+  renderChartSvg();
 }
 
-function renderWeeklySvg(){
+function renderChartSvg(){
   if(!activeIdea || !activeChartSlice || !activeChartSlice.candles || !activeChartSlice.candles.length) return;
   const ch = activeChartSlice;
   const candles = ch.candles;
@@ -1093,7 +1204,7 @@ function renderWeeklySvg(){
   const showSup = $('chkSup').checked;
   const showVol = $('chkVol').checked;
 
-  const W = 900, H = 390, padL = 12, padR = 64, padT = 16, padB = 26;
+  const W = 920, H = 400, padL = 12, padR = 64, padT = 16, padB = 26;
   const totalH = H - padT - padB;
   const volH = showVol ? Math.round(totalH * 0.22) : 0;
   const volGap = showVol ? 8 : 0;
@@ -1164,6 +1275,7 @@ function renderWeeklySvg(){
     });
   }
 
+  const labelStep = Math.max(1, Math.floor(candles.length / 6));
   candles.forEach((c, i) => {
     const x = padL + i * step + step / 2;
     const up = c.c >= c.o;
@@ -1173,7 +1285,7 @@ function renderWeeklySvg(){
     const bodyH = Math.max(1.5, Math.abs(yOf(c.o) - yOf(c.c))).toFixed(1);
     svg += `<line x1="${x.toFixed(1)}" y1="${yH}" x2="${x.toFixed(1)}" y2="${yL}" stroke="${col}" stroke-width="1.2"/>`;
     svg += `<rect x="${(x - cw/2).toFixed(1)}" y="${yTop}" width="${cw.toFixed(1)}" height="${bodyH}" fill="${col}"/>`;
-    if(i % 15 === 0){
+    if(i % labelStep === 0){
       svg += `<text x="${x.toFixed(1)}" y="${H - 8}" font-size="10" fill="#777" text-anchor="middle">${c.d}</text>`;
     }
   });
@@ -1197,6 +1309,19 @@ function renderWeeklySvg(){
   svg += `</svg>`;
   $('mChart').innerHTML = svg;
 }
+
+$('btnTfWeekly').addEventListener('click', () => {
+  if(chartTimeframe === 'weekly') return;
+  chartTimeframe = 'weekly';
+  updateTfButtons();
+  refreshModalContent();
+});
+$('btnTfDaily').addEventListener('click', () => {
+  if(chartTimeframe === 'daily') return;
+  chartTimeframe = 'daily';
+  updateTfButtons();
+  refreshModalContent();
+});
 
 // Инициализация элементов управления датой
 if(DATES.length){
@@ -1230,8 +1355,8 @@ $('btnLatest').addEventListener('click', () => setDashboardDate(LATEST_ISO));
 
 $('mClose').addEventListener('click', () => $('modalBg').classList.remove('open'));
 $('modalBg').addEventListener('click', e => { if(e.target === $('modalBg')) $('modalBg').classList.remove('open'); });
-['chkE20','chkS50','chkS200','chkSup','chkVol'].forEach(id => $(id).addEventListener('change', renderWeeklySvg));
-$('cap').addEventListener('input', drawIdeas);
+['chkE20','chkS50','chkS200','chkSup','chkVol'].forEach(id => $(id).addEventListener('change', renderChartSvg));
+$('cap').addEventListener('input', () => { drawPortfolio(); drawIdeas(); });
 $('risk').addEventListener('input', drawIdeas);
 
 setDashboardDate(LATEST_ISO);
