@@ -1,6 +1,6 @@
 """
 Market Dashboard: сигналы EMA/SMA, TCI (Triple Cross Indicator), SCTR, тренд, объёмы, фигуры ТА,
-историческая «машина времени» и справочник всех акций S&P 500 для сопровождения портфеля.
+календарь отчётов (Earnings), историческая «машина времени» и дневные/недельные графики.
 
 Запуск:
     pip install yfinance pandas numpy
@@ -9,6 +9,7 @@ Market Dashboard: сигналы EMA/SMA, TCI (Triple Cross Indicator), SCTR, т
 Результат: index.html (template.html должен лежать рядом).
 """
 import sys, os, json, datetime as dt
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pandas as pd
 
@@ -71,6 +72,7 @@ OUT_FILE = "index.html"
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "template.html")
 
 MCAP_CACHE = {}
+EARNINGS_CACHE = {}
 
 
 def get_sp500():
@@ -111,6 +113,71 @@ def get_market_cap(symbol, demo=False):
     except Exception:
         MCAP_CACHE[symbol] = 0.0
         return 0.0
+
+
+def fetch_earnings_dates_for_symbol(symbol, demo=False):
+    """Возвращает отсортированный список ISO-дат квартальных отчётов по тикеру."""
+    if symbol in EARNINGS_CACHE:
+        return EARNINGS_CACHE[symbol]
+    if demo:
+        rng = np.random.default_rng(abs(hash(symbol + "_earn")) % (2**32))
+        offset = int(rng.integers(3, 85))
+        base = dt.date.today()
+        dates = sorted([(base + dt.timedelta(days=offset - 91 * k)).strftime("%Y-%m-%d") for k in range(-1, 6)])
+        EARNINGS_CACHE[symbol] = dates
+        return dates
+
+    dates_set = set()
+    try:
+        import yfinance as yf
+        tk = yf.Ticker(symbol)
+        ed = tk.get_earnings_dates(limit=10)
+        if ed is not None and not ed.empty:
+            for idx in ed.index:
+                dates_set.add(pd.Timestamp(idx).strftime("%Y-%m-%d"))
+    except Exception:
+        pass
+
+    if not dates_set:
+        try:
+            import yfinance as yf
+            tk = yf.Ticker(symbol)
+            cal = tk.calendar
+            if isinstance(cal, dict) and "Earnings Date" in cal:
+                for d_item in cal["Earnings Date"]:
+                    dates_set.add(pd.Timestamp(d_item).strftime("%Y-%m-%d"))
+        except Exception:
+            pass
+
+    res = sorted(dates_set)
+    EARNINGS_CACHE[symbol] = res
+    return res
+
+
+def preload_all_earnings(tickers, demo=False):
+    """Параллельно загружает календарь отчётов для списка акций S&P 500."""
+    if demo:
+        for t in tickers:
+            fetch_earnings_dates_for_symbol(t, demo=True)
+        return
+    print(f"Загрузка календаря квартальных отчётов ({len(tickers)} тикеров)...")
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        list(pool.map(lambda s: fetch_earnings_dates_for_symbol(s, demo=False), tickers))
+
+
+def get_next_earnings_info(symbol, asof_date):
+    """Возвращает ближайшую дату отчёта >= asof_date и число торговых дней до него."""
+    e_dates = EARNINGS_CACHE.get(symbol, [])
+    if not e_dates:
+        return None, None
+    asof_iso = asof_date.strftime("%Y-%m-%d")
+    for d_iso in e_dates:
+        if d_iso >= asof_iso:
+            target_d = dt.date.fromisoformat(d_iso)
+            base_d = asof_date.date() if hasattr(asof_date, "date") else asof_date
+            bdays = int(np.busday_count(base_d.isoformat(), target_d.isoformat()))
+            return d_iso, max(0, bdays)
+    return None, None
 
 
 # ---------------- ДАННЫЕ ----------------
@@ -486,8 +553,37 @@ def build_compact_weekly_candles(df, max_weeks=155):
     return candles
 
 
-def build_idea_analysis(r, s_rank, pats):
-    """Формирует плюсы, минусы и итоговое обоснование «почему всё-таки покупать»."""
+def build_compact_daily_candles(df, max_days=420):
+    """Формирует компактные массивы дневных свечей для переключателя Неделя/День в окне графика."""
+    d_df = df.dropna(subset=["Close"]).copy()
+    d_df["ema20"] = d_df["Close"].ewm(span=20, adjust=False).mean()
+    d_df["sma50"] = d_df["Close"].rolling(50).mean()
+    d_df["sma200"] = d_df["Close"].rolling(200).mean()
+    d_df["vsma20"] = d_df["Volume"].rolling(20).mean()
+    d_df = d_df.iloc[-max_days:]
+
+    candles = []
+    for idx, row in d_df.iterrows():
+        if pd.isna(row["Close"]):
+            continue
+        candles.append([
+            idx.strftime("%Y-%m-%d"),
+            idx.strftime("%d.%m.%y"),
+            round(float(row["Open"]), 2),
+            round(float(row["High"]), 2),
+            round(float(row["Low"]), 2),
+            round(float(row["Close"]), 2),
+            int(row["Volume"]) if pd.notna(row["Volume"]) else 0,
+            int(row["vsma20"]) if pd.notna(row["vsma20"]) else None,
+            round(float(row["ema20"]), 2) if pd.notna(row["ema20"]) else None,
+            round(float(row["sma50"]), 2) if pd.notna(row["sma50"]) else None,
+            round(float(row["sma200"]), 2) if pd.notna(row["sma200"]) else None,
+        ])
+    return candles
+
+
+def build_idea_analysis(r, s_rank, pats, earn_days=None):
+    """Формирует плюсы, минусы (включая близость отчёта) и итоговое обоснование."""
     pros = []
     if s_rank <= 3:
         pros.append(f"топ-сектор #{s_rank} ({r['sector']})")
@@ -528,6 +624,9 @@ def build_idea_analysis(r, s_rank, pats):
         pros.append("аптренд выше SMA50/200")
 
     cons = []
+    if earn_days is not None and earn_days <= 7:
+        cons.append(f"отчёт через {earn_days} дн. (риск гэпа!)")
+
     if r["tci_d"] == -1:
         cons.append("tci.d в минусе")
     elif r["tci_d"] == 0:
@@ -563,7 +662,12 @@ def build_idea_analysis(r, s_rank, pats):
     if not cons:
         cons.append("явных технических минусов нет")
 
-    if pats and r["rvol"] < 1.0:
+    if earn_days is not None and earn_days <= 7:
+        verdict = (
+            f"Технически сильный тренд в лидирующем секторе, но до квартального отчёта всего {earn_days} торг. дн. — "
+            "высокий риск утреннего гэпа мимо стопа; безопаснее дождаться выхода цифр."
+        )
+    elif pats and r["rvol"] < 1.0:
         verdict = (
             "Цена ещё сжата в фигуре до пробоя — низкий объём в консолидации нормален. "
             "Отложенный ордер Entry сработает только при реальном выходе вверх по тренду сильного сектора."
@@ -634,7 +738,7 @@ def rank_table_at(sector_states, i, key):
                    for s, p in now.items()], key=lambda x: x["pos"])
 
 
-def pick_ideas_at(sp500_rows, states, i, rank_tci, demo=False, limit=15):
+def pick_ideas_at(sp500_rows, states, i, d_ts, rank_tci, demo=False, limit=15):
     """Отбирает идеи на покупку строго по данным на индекс торгового дня i."""
     sec_pos = {r["symbol"]: r["pos"] for r in rank_tci}
     candidates = []
@@ -652,13 +756,16 @@ def pick_ideas_at(sp500_rows, states, i, rank_tci, demo=False, limit=15):
     ideas = []
     for s_rank, _, _, _, r, pats in candidates[:limit]:
         mcap = get_market_cap(r["symbol"], demo=demo)
-        pros, cons, verdict = build_idea_analysis(r, s_rank, pats)
+        e_iso, e_days = get_next_earnings_info(r["symbol"], d_ts)
+        pros, cons, verdict = build_idea_analysis(r, s_rank, pats, earn_days=e_days)
         ideas.append({
             "symbol": r["symbol"],
             "sector": r["sector"] or "-",
             "sec_rank": s_rank if s_rank < 99 else "-",
             "market_cap": mcap,
             "sctr": r["sctr"],
+            "earnings": e_iso,
+            "earn_days": e_days,
             "patterns": pats,
             "pros": pros,
             "cons": cons,
@@ -700,10 +807,12 @@ def main():
         if aligned["Close"].notna().sum() > 260:
             states[t] = precompute_series(t, aligned, sp500_map.get(t, ""))
 
+    sp500_active = [t for t in sp500_tickers if t in states]
+    preload_all_earnings(sp500_active, demo=demo)
+
     n_bars = len(ref_index)
     start_idx = max(255, n_bars - MAX_SNAPSHOTS)
     sector_states = [states[t] for t in WATCHLIST if t.startswith("XL") and t in states]
-    sp500_active = [t for t in sp500_tickers if t in states]
 
     snapshots = {}
     dates_iso = []
@@ -738,6 +847,8 @@ def main():
                             "sector": t if t.startswith("XL") else "ETF",
                             "sec_rank": sec_pos.get(t, "-"),
                             "sctr": 50.0,
+                            "earnings": None,
+                            "earn_days": None,
                             "price": w_item["price"],
                             "chg_d": w_item["chg_d"],
                             "rvol": w_item["rvol"],
@@ -765,11 +876,14 @@ def main():
 
         if i == n_bars - 1:
             for r in sp500_rows:
+                e_iso, e_days = get_next_earnings_info(r["symbol"], d_ts)
                 latest_universe[r["symbol"]] = {
                     "symbol": r["symbol"],
                     "sector": r["sector"] or "-",
                     "sec_rank": sec_pos.get(r["sector"], "-"),
                     "sctr": r["sctr"],
+                    "earnings": e_iso,
+                    "earn_days": e_days,
                     "price": r["price"],
                     "chg_d": r["chg_d"],
                     "rvol": r["rvol"],
@@ -793,7 +907,7 @@ def main():
                 }
 
         b, score, tci_pos, pos_avg, tci_counts = breadth(sp500_rows)
-        ideas = pick_ideas_at(sp500_rows, states, i, rank_tci, demo=demo, limit=15)
+        ideas = pick_ideas_at(sp500_rows, states, i, d_ts, rank_tci, demo=demo, limit=15)
 
         status = "бычий" if score > 0 else "медвежий" if score < 0 else "нейтральный"
         snapshots[d_iso] = {
@@ -812,9 +926,11 @@ def main():
         dates_iso.append(d_iso)
 
     charts = {}
+    dcharts = {}
     for sym in sorted(latest_universe.keys()):
         if sym in states:
             charts[sym] = build_compact_weekly_candles(states[sym]["df"], max_weeks=155)
+            dcharts[sym] = build_compact_daily_candles(states[sym]["df"], max_days=420)
 
     latest_iso = dates_iso[-1]
     latest_snap = snapshots[latest_iso]
@@ -824,13 +940,14 @@ def main():
         "snapshots": snapshots,
         "universe": latest_universe,
         "charts": charts,
+        "dcharts": dcharts,
     }, ensure_ascii=False, separators=(",", ":"))
 
     with open(TEMPLATE, encoding="utf-8") as f:
         html = f.read().replace("/*__DATA__*/null", payload)
     with open(OUT_FILE, "w", encoding="utf-8") as f:
         f.write(html)
-    print(f"Готово: {OUT_FILE} | дней: {len(dates_iso)} | тикеров в базе портфеля: {len(latest_universe)} | идей: {len(latest_snap['ideas'])}")
+    print(f"Готово: {OUT_FILE} | дней: {len(dates_iso)} | тикеров: {len(latest_universe)} | идей: {len(latest_snap['ideas'])}")
 
 
 if __name__ == "__main__":
