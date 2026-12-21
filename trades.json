@@ -1,1 +1,35 @@
-
+[
+  {
+    "id": "tr_foxa_20261221",
+    "symbol": "FOXA",
+    "date": "2026-12-21",
+    "entry": 72.23,
+    "shares": 1,
+    "stop": 68.40,
+    "initStop": 68.40,
+    "target": 77.77,
+    "status": "open"
+  },
+  {
+    "id": "tr_fox_20261217",
+    "symbol": "FOX",
+    "date": "2026-12-17",
+    "entry": 63.40,
+    "shares": 1,
+    "stop": 60.24,
+    "initStop": 60.24,
+    "target": 69.52,
+    "status": "open"
+  },
+  {
+    "id": "tr_dis_20261221",
+    "symbol": "DIS",
+    "date": "2026-12-21",
+    "entry": 131.95,
+    "shares": 1,
+    "stop": 127.00,
+    "initStop": 127.00,
+    "target": 139.84,
+    "status": "open"
+  }
+]
