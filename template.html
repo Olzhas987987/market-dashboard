@@ -360,11 +360,19 @@ function setDashboardDate(targetIso){
 /* ==================== ПОРТФЕЛЬ / МОИ СДЕЛКИ ==================== */
 const PF_KEY = 'market_dashboard_trades_v1';
 function loadTrades(){
+  const fromFile = Array.isArray(RAW.trades) ? RAW.trades : [];
+  let fromLocal = [];
   try {
     const raw = localStorage.getItem(PF_KEY);
     const arr = raw ? JSON.parse(raw) : [];
-    return Array.isArray(arr) ? arr : [];
-  } catch(e){ return []; }
+    if(Array.isArray(arr)) fromLocal = arr;
+  } catch(e){}
+
+  // Объединяем по id: приоритет у свежих правок из браузера, но сделки из файла не пропадают
+  const map = new Map();
+  fromFile.forEach(t => { if(t && t.id) map.set(t.id, t); });
+  fromLocal.forEach(t => { if(t && t.id) map.set(t.id, t); });
+  return Array.from(map.values());
 }
 function saveTrades(list){
   try { localStorage.setItem(PF_KEY, JSON.stringify(list)); } catch(e){}
