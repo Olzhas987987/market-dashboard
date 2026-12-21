@@ -934,6 +934,16 @@ def main():
 
     latest_iso = dates_iso[-1]
     latest_snap = snapshots[latest_iso]
+    trades_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trades.json")
+    default_trades = []
+    if os.path.exists(trades_path):
+        try:
+            with open(trades_path, encoding="utf-8") as tf:
+                loaded = json.load(tf)
+                if isinstance(loaded, list):
+                    default_trades = loaded
+        except Exception as e:
+            print(f"Предупреждение: не удалось прочитать trades.json ({e})")
     payload = json.dumps({
         "dates": dates_iso,
         "latest": latest_iso,
@@ -941,6 +951,7 @@ def main():
         "universe": latest_universe,
         "charts": charts,
         "dcharts": dcharts,
+        "trades": default_trades,
     }, ensure_ascii=False, separators=(",", ":"))
 
     with open(TEMPLATE, encoding="utf-8") as f:
