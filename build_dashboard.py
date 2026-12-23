@@ -376,6 +376,111 @@ def detect_patterns(df_slice):
 
     return patterns
 
+def detect_reversal(st, i):
+    """
+    Проверяет 5 сигналов разворота строго на индекс торгового дня i.
+    Возвращает словарь:
+      {"dir": "up" | "down" | None, "score": int, "signals": [str, ...]}
+    Значок выводится при совпадении минимум 3 из 5 сигналов.
+    """
+    if i < 40:
+        return {"dir": None, "score": 0, "signals": []}
+
+    close = st["close"]
+    high = st["high"]
+    low = st["low"]
+    op = st["df"]["Open"].to_numpy()
+    rvol = st["rvol"]
+    cmf = st["cmf"]
+    m_hist = st["m_hist"]
+    ema5 = st["ema5"]
+    ema20 = st["ema20"]
+    sma50 = st["sma50"]
+    sma200 = st["sma200"]
+
+    c_now = float(close[i])
+    o_now = float(op[i])
+    h_now = float(high[i])
+    l_now = float(low[i])
+    if np.isnan(c_now) or np.isnan(o_now) or np.isnan(h_now) or np.isnan(l_now):
+        return {"dir": None, "score": 0, "signals": []}
+
+    # --- 1. Дивергенция цены и гистограммы MACD (последние 10 дн. vs предыдущие 20 дн.) ---
+    l_prev = float(np.nanmin(low[i - 30:i - 10]))
+    l_rec = float(np.nanmin(low[i - 10:i + 1]))
+    h_prev_hist_l = float(np.nanmin(m_hist[i - 30:i - 10]))
+    h_rec_hist_l = float(np.nanmin(m_hist[i - 10:i + 1]))
+    bull_div = (l_rec <= l_prev * 1.005) and (h_rec_hist_l > h_prev_hist_l)
+
+    h_prev = float(np.nanmax(high[i - 30:i - 10]))
+    h_rec = float(np.nanmax(high[i - 10:i + 1]))
+    h_prev_hist_h = float(np.nanmax(m_hist[i - 30:i - 10]))
+    h_rec_hist_h = float(np.nanmax(m_hist[i - 10:i + 1]))
+    bear_div = (h_rec >= h_prev * 0.995) and (h_rec_hist_h < h_prev_hist_h)
+
+    # --- 2. Свечной сигнал у важного уровня + всплеск RVOL (>= 1.5x за последние 3 дня) ---
+    vol_spike = float(np.nanmax(rvol[i - 2:i + 1])) >= 1.5
+    rng = max(1e-6, h_now - l_now)
+    body = abs(c_now - o_now)
+    lower_wick = min(o_now, c_now) - l_now
+    upper_wick = h_now - max(o_now, c_now)
+
+    # Бычьи/медвежьи свечи за текущий день (молот/падающая звезда или поглощение)
+    bull_engulf = (c_now > o_now) and (close[i - 1] < op[i - 1]) and (c_now >= op[i - 1]) and (o_now <= close[i - 1])
+    bear_engulf = (c_now < o_now) and (close[i - 1] > op[i - 1]) and (c_now <= op[i - 1]) and (o_now >= close[i - 1])
+    hammer = (lower_wick >= body * 1.8) and (lower_wick >= rng * 0.45)
+    shooting_star = (upper_wick >= body * 1.8) and (upper_wick >= rng * 0.45)
+
+    # Проверка близости к SMA50 / SMA200 или локальному экстремуму (в пределах 2.5%)
+    near_support = (
+        (not np.isnan(sma50[i]) and abs(l_now / sma50[i] - 1) <= 0.025) or
+        (not np.isnan(sma200[i]) and abs(l_now / sma200[i] - 1) <= 0.025) or
+        (l_now <= float(np.nanmin(low[i - 20:i])) * 1.015)
+    )
+    near_resist = (
+        (not np.isnan(sma50[i]) and abs(h_now / sma50[i] - 1) <= 0.025) or
+        (h_now >= float(np.nanmax(high[i - 20:i])) * 0.985)
+    )
+
+    bull_candle_vol = vol_spike and near_support and (hammer or bull_engulf)
+    bear_candle_vol = vol_spike and near_resist and (shooting_star or bear_engulf)
+
+    # --- 3. Разворот денежного потока CMF(20) ---
+    cmf_now = float(cmf[i]) if not np.isnan(cmf[i]) else 0.0
+    cmf_5 = float(cmf[i - 5]) if not np.isnan(cmf[i - 5]) else 0.0
+    bull_cmf = (cmf_now > cmf_5 + 0.03) and (cmf_now >= -0.02)
+    bear_cmf = (cmf_now < cmf_5 - 0.03) and (cmf_now <= 0.02)
+
+    # --- 4. Слом структуры (Change of Character) ---
+    prev_swing_hi = float(np.nanmax(high[i - 15:i - 1]))
+    prev_swing_lo = float(np.nanmin(low[i - 15:i - 1]))
+    bull_choch = c_now > prev_swing_hi
+    bear_choch = c_now < prev_swing_lo
+
+    # --- 5. Подтверждение скользящими EMA 5 и EMA 20 ---
+    bull_ma = (c_now > ema20[i]) and (ema5[i] > ema20[i]) and (close[i - 3] <= ema20[i - 3] or ema5[i - 3] <= ema20[i - 3])
+    bear_ma = (c_now < ema20[i]) and (ema5[i] < ema20[i]) and (close[i - 3] >= ema20[i - 3] or ema5[i - 3] >= ema20[i - 3])
+
+    bull_sigs = []
+    if bull_div: bull_sigs.append("дивергенция MACD ↑")
+    if bull_candle_vol: bull_sigs.append("свеча+RVOL у подд.")
+    if bull_cmf: bull_sigs.append("CMF разворот ↑")
+    if bull_choch: bull_sigs.append("слом структуры ↑")
+    if bull_ma: bull_sigs.append("пересечение EMA5/20 ↑")
+
+    bear_sigs = []
+    if bear_div: bear_sigs.append("дивергенция MACD ↓")
+    if bear_candle_vol: bear_sigs.append("свеча+RVOL у сопр.")
+    if bear_cmf: bear_sigs.append("CMF разворот ↓")
+    if bear_choch: bear_sigs.append("слом структуры ↓")
+    if bear_ma: bear_sigs.append("пересечение EMA5/20 ↓")
+
+    if len(bull_sigs) >= 3 and len(bull_sigs) > len(bear_sigs):
+        return {"dir": "up", "score": len(bull_sigs), "signals": bull_sigs}
+    if len(bear_sigs) >= 3 and len(bear_sigs) > len(bull_sigs):
+        return {"dir": "down", "score": len(bear_sigs), "signals": bear_sigs}
+
+    return {"dir": None, "score": max(len(bull_sigs), len(bear_sigs)), "signals": []}
 
 def precompute_series(t, df, sector=""):
     """Предрассчитывает все временные ряды индикаторов по тикеру для быстрого среза на любую дату."""
@@ -820,6 +925,8 @@ def pick_ideas_at(sp500_rows, states, i, d_ts, rank_tci, demo=False, limit=15):
         if dist_ema20 <= 0.03:
             pros.insert(0, f"рядом с EMA20 (+{dist_ema20*100:.1f}%)")
 
+        rev = detect_reversal(states[r["symbol"]], i)
+        
         ideas.append({
             "symbol": r["symbol"],
             "sector": sec,
@@ -829,6 +936,7 @@ def pick_ideas_at(sp500_rows, states, i, d_ts, rank_tci, demo=False, limit=15):
             "earnings": e_iso,
             "earn_days": e_days,
             "dist_ema20": round(dist_ema20 * 100, 1),
+            "reversal": rev,
             "patterns": pats,
             "pros": pros[:3],
             "cons": cons[:3],
@@ -915,6 +1023,7 @@ def main():
                             "sctr": 50.0,
                             "earnings": None,
                             "earn_days": None,
+                            "reversal": detect_reversal(states[r["symbol"]], i),
                             "price": w_item["price"],
                             "chg_d": w_item["chg_d"],
                             "rvol": w_item["rvol"],
