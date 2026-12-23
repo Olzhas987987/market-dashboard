@@ -1223,14 +1223,15 @@ function refreshModalContent(){
     <div class="lvl-item"><span>RVOL / Оборот (20д):</span><b>${rvolVal.toFixed(2)}x / $${item.dollar_vol || '-'}M</b></div>
     <div class="lvl-item"><span>Денежный поток CMF(20):</span><b class="${cmfCls}">${cmfVal > 0 ? '+' : ''}${cmfVal.toFixed(2)}</b></div>
   `;
-  renderChartSvg();
-}
-const hasAnalysis = (item.pros && item.pros.length) || (item.cons && item.cons.length) || item.why;
+ const hasAnalysis = (item.pros && item.pros.length) || (item.cons && item.cons.length) || item.why;
   $('mAnalysis').innerHTML = hasAnalysis ? `
     <div class="summary-title">Почему ${item.symbol} в списке идей:</div>
     ${fmtProsCons(item)}
     ${item.why ? `<div style="margin-top:6px;color:#374151;font-size:12.5px">${item.why}</div>` : ''}
   ` : '';
+  
+  renderChartSvg();
+}
   
 function renderChartSvg(){
   if(!activeIdea || !activeChartSlice || !activeChartSlice.candles || !activeChartSlice.candles.length) return;
