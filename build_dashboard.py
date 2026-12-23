@@ -14,6 +14,22 @@ import numpy as np
 import pandas as pd
 
 # ---------------- НАСТРОЙКИ ----------------
+# Фильтры качества для «Идей на покупку»
+MIN_SCTR = 65.0                # минимальный рейтинг силы SCTR (0–99.9)
+MAX_EMA20_EXT = 0.06           # макс. отрыв цены вверх от EMA 20 (+6%)
+MAX_PER_SECTOR = 3             # не более 3 акций из одного сектора в топе
+EXCLUDE_NEAR_EARNINGS = False  # True — вырезать отчёты <= 7 дн. ещё на этапе Python
+
+# Классы акций одной компании (в топ попадёт только один тикер — с лучшим RVOL/SCTR)
+SHARE_CLASS_GROUPS = {
+    "FOXA": "FOX", "FOX": "FOX",
+    "GOOGL": "GOOG", "GOOG": "GOOG",
+    "NWSA": "NWS", "NWS": "NWS",
+    "BRK-A": "BRK", "BRK-B": "BRK",
+    "LEN": "LEN", "LEN-B": "LEN",
+    "BF-A": "BF", "BF-B": "BF",
+}
+
 WATCHLIST = ["SPY", "QQQ", "IWM", "DIA", "UUP", "TLT", "GLD", "USO",
              "XLB", "XLC", "XLE", "XLF", "XLI", "XLK", "XLP", "XLRE", "XLU", "XLV", "XLY"]
 
@@ -739,36 +755,83 @@ def rank_table_at(sector_states, i, key):
 
 
 def pick_ideas_at(sp500_rows, states, i, d_ts, rank_tci, demo=False, limit=15):
-    """Отбирает идеи на покупку строго по данным на индекс торгового дня i."""
+    """Отбирает идеи на покупку строго на индекс i с фильтрами качества и диверсификации."""
     sec_pos = {r["symbol"]: r["pos"] for r in rank_tci}
     candidates = []
+
     for r in sp500_rows:
         if r["entry"] <= r["stop"] or r["atr"] <= 0:
             continue
+
+        # 1. Базовый аптренд и сигнал
         in_uptrend = r["above50"] and r["above200"] and r["sma50_200"] and r["trend_w"] == "sun"
         has_signal = (r["tci_d"] == 1) or (r["ema5_20"] and r["adv"] and r["hist_up"])
-        if in_uptrend and has_signal:
-            df_slice = states[r["symbol"]]["df"].iloc[:i + 1]
-            pats = detect_patterns(df_slice)
-            s_rank = sec_pos.get(r["sector"], 99)
-            candidates.append((s_rank, -len(pats), -r["sctr"], -r["tci_score"], r, pats))
-    candidates.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
-    ideas = []
-    for s_rank, _, _, _, r, pats in candidates[:limit]:
-        mcap = get_market_cap(r["symbol"], demo=demo)
+        if not (in_uptrend and has_signal):
+            continue
+
+        # 2. Жёсткий фильтр по силе (SCTR)
+        if r["sctr"] < MIN_SCTR:
+            continue
+
+        # 3. Фильтр перегретости: защита от покупки на пике (отрыв от EMA 20)
+        ema20 = r["ma_vals"].get("ema20", 0)
+        if not ema20 or ema20 <= 0:
+            continue
+        dist_ema20 = (r["price"] / ema20) - 1.0
+        if dist_ema20 > MAX_EMA20_EXT:
+            continue
+
+        # 4. Проверка отчётности (опциональное жёсткое исключение)
         e_iso, e_days = get_next_earnings_info(r["symbol"], d_ts)
+        if EXCLUDE_NEAR_EARNINGS and e_days is not None and e_days <= 7:
+            continue
+
+        df_slice = states[r["symbol"]]["df"].iloc[:i + 1]
+        pats = detect_patterns(df_slice)
+        s_rank = sec_pos.get(r["sector"], 99)
+
+        # Сначала лучшие по силе (SCTR), наличию фигуры и сектору
+        candidates.append((s_rank, -len(pats), -r["sctr"], -r["tci_score"], r, pats, e_iso, e_days, dist_ema20))
+
+    candidates.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
+
+    # 5. Ограничение на сектор и склейка дублей одной компании
+    ideas = []
+    seen_companies = set()
+    sector_counts = {}
+
+    for s_rank, _, _, _, r, pats, e_iso, e_days, dist_ema20 in candidates:
+        if len(ideas) >= limit:
+            break
+
+        comp_key = SHARE_CLASS_GROUPS.get(r["symbol"], r["symbol"])
+        if comp_key in seen_companies:
+            continue
+
+        sec = r["sector"] or "-"
+        if sector_counts.get(sec, 0) >= MAX_PER_SECTOR:
+            continue
+
+        seen_companies.add(comp_key)
+        sector_counts[sec] = sector_counts.get(sec, 0) + 1
+
+        mcap = get_market_cap(r["symbol"], demo=demo)
         pros, cons, verdict = build_idea_analysis(r, s_rank, pats, earn_days=e_days)
+        if dist_ema20 <= 0.03:
+            pros.insert(0, f"рядом с EMA20 (+{dist_ema20*100:.1f}%)")
+
         ideas.append({
             "symbol": r["symbol"],
-            "sector": r["sector"] or "-",
+            "sector": sec,
             "sec_rank": s_rank if s_rank < 99 else "-",
             "market_cap": mcap,
             "sctr": r["sctr"],
             "earnings": e_iso,
             "earn_days": e_days,
+            "dist_ema20": round(dist_ema20 * 100, 1),
             "patterns": pats,
-            "pros": pros,
-            "cons": cons,
+            "pros": pros[:3],
+            "cons": cons[:3],
             "why": verdict,
             "price": r["price"],
             "chg_d": r["chg_d"],
@@ -781,6 +844,8 @@ def pick_ideas_at(sp500_rows, states, i, d_ts, rank_tci, demo=False, limit=15):
             "entry": r["entry"],
             "stop": r["stop"],
             "target": r["target"],
+            "stop_wide": round(r["entry"] - 2.0 * r["atr"], 2),
+            "target_wide": round(r["entry"] + 4.0 * r["atr"], 2),
             "ema5_20": r["ema5_20"],
             "ema20_50": r["ema20_50"],
             "sma20_100": r["sma20_100"],
@@ -789,6 +854,7 @@ def pick_ideas_at(sp500_rows, states, i, d_ts, rank_tci, demo=False, limit=15):
             "hi52": r["hi52"],
             "lo52": r["lo52"],
         })
+
     return ideas
 
 
