@@ -230,10 +230,17 @@
   </div>
 
   <h2>Идеи на покупку на <span id="ideasDate"></span> (S&amp;P 500 — тренд + импульс + фигуры ТА, нажмите на строку для графика)</h2>
-  <div class="card">
-    <div class="calc">
-      <label>Депозит ($): <input type="number" id="cap" value="10000" min="100" step="500"></label>
-      <label>Риск на сделку (%): <input type="number" id="risk" value="1.0" min="0.1" max="10" step="0.1"></label>
+ <div class="calc">
+      <label>Депозит ($): <input type="number" id="cap" value="303" min="100" step="50"></label>
+      <label>Риск (%): <input type="number" id="risk" value="1.0" min="0.1" max="10" step="0.1"></label>
+      <label>Макс. цена ($): <input type="number" id="maxPrice" value="" min="1" step="10" placeholder="любая"></label>
+      <label>Стоп ATR:
+        <select id="atrMult" style="padding:4px 6px;border:1px solid #ccc;border-radius:4px;font-size:13px">
+          <option value="1.5">1.5×ATR (агресс.)</option>
+          <option value="2.0" selected>2.0×ATR (широкий)</option>
+        </select>
+      </label>
+      <label style="cursor:pointer"><input type="checkbox" id="hideNearEarn" checked> Скрыть отчёт ≤ 7 дн.</label>
       <span id="regime_hint" style="color:#666"></span>
     </div>
     <table id="ideas"></table>
@@ -268,6 +275,7 @@
     </div>
     <div id="mChart" style="width:100%;overflow-x:auto"></div>
     <div class="levels-grid" id="mLevels"></div>
+    <div id="mAnalysis" class="summary-box" style="margin-top:12px"></div>
   </div>
 </div>
 
@@ -1033,35 +1041,58 @@ function fmtProsCons(r){
   return prosHtml + consHtml;
 }
 
+function getEffectiveLevels(r){
+  const mult = parseFloat($('atrMult').value) || 1.5;
+  const entry = r.entry;
+  const atr = r.atr || 0;
+  const stop = mult === 2.0 ? (r.stop_wide || Number((entry - 2.0 * atr).toFixed(2))) : r.stop;
+  const target = mult === 2.0 ? (r.target_wide || Number((entry + 4.0 * atr).toFixed(2))) : r.target;
+  return { entry, stop, target, mult };
+}
+
 function drawIdeas(){
   const cap = parseFloat($('cap').value) || 0;
   const riskPct = parseFloat($('risk').value) || 0;
+  const maxPrice = parseFloat($('maxPrice').value) || 0;
+  const hideNearEarn = $('hideNearEarn').checked;
   const riskUsd = cap * (riskPct / 100);
+
   $('regime_hint').textContent = D.score > 0
     ? `Рынок бычий: риск на 1 сделку = $${riskUsd.toFixed(0)}`
-    : `Внимание: рынок ${D.status} (${D.score}), рекомендуется снизить риск вдвое ($${(riskUsd/2).toFixed(0)})`;
-  const list = D.ideas || [];
+    : `Внимание: рынок ${D.status} (${D.score}), снизьте риск вдвое ($${(riskUsd/2).toFixed(0)})`;
+
+  let list = (D.ideas || []).filter(r => {
+    if(maxPrice > 0 && r.price > maxPrice) return false;
+    if(hideNearEarn && r.earn_days !== null && r.earn_days !== undefined && r.earn_days <= 7) return false;
+    return true;
+  });
+
   if(!list.length){
-    $('ideas').innerHTML = '<tr><td>Подходящих сигналов по заданным фильтрам на эту дату нет.</td></tr>';
+    $('ideas').innerHTML = '<tr><td style="padding:12px;color:#64748b">Подходящих акций под текущие фильтры (макс. цена / отчёты / SCTR ≥ 65) нет.</td></tr>';
     $('ideasAnalysis').innerHTML = '';
     return;
   }
-  $('ideas').innerHTML = '<tr><th>тикер</th><th>сектор</th><th>отчёт</th><th>капитал-ция</th><th>SCTR</th><th>фигура</th><th>плюсы и минусы</th><th>почему всё-таки покупать</th><th>цена</th><th>tci.d</th><th>ema5<br>ema20</th><th>ema20<br>ema50</th><th>sma20<br>sma100</th><th>sma50<br>sma200</th><th>RVOL</th><th>ATR</th><th>купить</th><th>стоп</th><th>цель</th><th>акций</th><th>сумма</th><th>сделка</th></tr>' +
+
+  $('ideas').innerHTML =
+    '<tr><th>тикер</th><th>сектор</th><th>отчёт</th><th>кап-ция</th><th>SCTR</th><th>отрыв<br>EMA20</th><th>фигура</th><th>цена</th><th>tci.d</th><th>ema5<br>20</th><th>ema20<br>50</th><th>sma20<br>100</th><th>sma50<br>200</th><th>RVOL</th><th>ATR</th><th>купить</th><th>стоп</th><th>цель</th><th>акций</th><th>сумма</th><th>сделка</th></tr>' +
     list.map((r, idx) => {
-      const perShareRisk = r.entry - r.stop;
+      const lv = getEffectiveLevels(r);
+      const perShareRisk = lv.entry - lv.stop;
       const shares = perShareRisk > 0 ? Math.floor(riskUsd / perShareRisk) : 0;
-      const posVal = (shares * r.entry).toFixed(0);
+      const posVal = (shares * lv.entry).toFixed(0);
       const rvolVal = r.rvol || 1.0;
       const rvolCls = rvolVal >= 1.2 ? 'pos' : (rvolVal < 0.75 ? 'neg' : 'neu');
-      return `<tr class="clickable" data-idx="${idx}" title="Нажмите, чтобы открыть график на ${D.asof}">
+      const dEma = r.dist_ema20 !== undefined ? `+${r.dist_ema20.toFixed(1)}%` : '-';
+      const dEmaCls = (r.dist_ema20 || 0) <= 3.0 ? 'pos' : ((r.dist_ema20 || 0) > 5.0 ? 'neg' : 'neu');
+
+      return `<tr class="clickable" data-idx="${idx}" title="Нажмите, чтобы открыть график и полный разбор плюсов/минусов">
         <td class="sym">${r.symbol} 📈</td>
         <td><span class="badge">${r.sector}</span> #${r.sec_rank}</td>
         <td>${fmtEarningsBadge(r.earnings, r.earn_days)}</td>
         <td>${fmtMarketCap(r.market_cap)}</td>
         <td>${fmtSctr(r.sctr, r.symbol)}</td>
+        <td class="${dEmaCls}"><b>${dEma}</b></td>
         <td class="pat-col">${fmtPatterns(r.patterns)}</td>
-        <td class="pm-col">${fmtProsCons(r)}</td>
-        <td class="why-col">${r.why || '-'}</td>
         <td><span class="small ${r.chg_d>=0?'pos':'neg'}">${r.chg_d>=0?'+':''}${r.chg_d}%</span>${r.price}</td>
         <td>${tciIcon(r.tci_d)}</td>
         <td>${arrow(r.ema5_20)}</td>
@@ -1070,43 +1101,36 @@ function drawIdeas(){
         <td>${arrow(r.sma50_200)}</td>
         <td class="${rvolCls}"><b>${rvolVal.toFixed(2)}x</b></td>
         <td>${r.atr}</td>
-        <td><b>${r.entry}</b></td>
-        <td class="neg">${r.stop}</td>
-        <td class="pos"><b>${r.target}</b></td>
+        <td><b>${lv.entry}</b></td>
+        <td class="neg">${lv.stop}</td>
+        <td class="pos"><b>${lv.target}</b></td>
         <td><b>${shares} шт.</b></td>
         <td>$${posVal}</td>
-        <td onclick="event.stopPropagation()"><button class="act-btn buy" data-buyidx="${idx}" title="Перенести в Мои сделки">+ Купил</button></td>
+        <td onclick="event.stopPropagation()"><button class="act-btn buy" data-buyidx="${idx}">+ Купил</button></td>
       </tr>`;
     }).join('');
 
   $('ideas').querySelectorAll('tr.clickable').forEach(tr => {
-    tr.addEventListener('click', () => openIdeaModal(list[Number(tr.dataset.idx)]));
-  });
-  $('ideas').querySelectorAll('button[data-buyidx]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const r = list[Number(btn.dataset.buyidx)];
-      const perShareRisk = r.entry - r.stop;
-      const shares = perShareRisk > 0 ? Math.max(1, Math.floor(riskUsd / perShareRisk)) : 10;
-      openTradeForm({
-        symbol: r.symbol,
-        date: currentIso,
-        price: r.entry,
-        shares,
-        stop: r.stop,
-        target: r.target,
-      });
+    tr.addEventListener('click', () => {
+      const r = list[Number(tr.dataset.idx)];
+      const lv = getEffectiveLevels(r);
+      openIdeaModal({ ...r, entry: lv.entry, stop: lv.stop, target: lv.target });
     });
   });
 
-  const withTci = list.filter(r => r.tci_d === 1).length;
-  const highVol = list.filter(r => (r.rvol || 0) >= 1.15).length;
-  const nearEarn = list.filter(r => r.earn_days !== null && r.earn_days !== undefined && r.earn_days <= 7).length;
+  $('ideas').querySelectorAll('button[data-buyidx]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const r = list[Number(btn.dataset.buyidx)];
+      const lv = getEffectiveLevels(r);
+      const perShareRisk = lv.entry - lv.stop;
+      const shares = perShareRisk > 0 ? Math.max(1, Math.floor(riskUsd / perShareRisk)) : 1;
+      openTradeForm({ symbol: r.symbol, date: currentIso, price: lv.entry, shares, stop: lv.stop, target: lv.target });
+    });
+  });
+
+  const secSet = new Set(list.map(r => r.sector));
   $('ideasAnalysis').innerHTML = `
-    <div class="summary-title">Как работать со списком идей на ${D.asof} и учитывать риски:</div>
-    <ul class="ins-list">
-      <li><b>Качество отбора:</b> все <b>${list.length}</b> бумаг находятся в подтверждённом недельном аптренде выше <code>SMA 50</code> и <code>SMA 200</code> в лидирующих секторах; из них <b>${withTci}</b> имеют активный импульс <code>tci.d+</code>, а <b>${highVol}</b> — повышенный объём <code>RVOL ≥ 1.15x</code>.${nearEarn ? ` Внимание: у <b>${nearEarn}</b> бумаг квартальный отчёт выйдет в ближайшие 7 торговых дней.` : ''}</li>
-      <li><b>Фильтр по отчётности и пробою:</b> не открывайте новые сделки со стопом, если до квартального отчёта осталось <b>≤ 7 торговых дней</b> — ночной гэп после публикации может пробить стоп-лосс с проскальзыванием. В остальных бумагах отложенный ордер <b>купить (Entry)</b> защищает от фальстарта, пока цена не пробьёт уровень вверх.</li>
-    </ul>
+    <div class="summary-title">Показано ${list.length} идей из ${secSet.size} разных секторов (кликните на строку для графика и разбора «+ / −»):</div>
   `;
 }
 
@@ -1201,7 +1225,13 @@ function refreshModalContent(){
   `;
   renderChartSvg();
 }
-
+const hasAnalysis = (item.pros && item.pros.length) || (item.cons && item.cons.length) || item.why;
+  $('mAnalysis').innerHTML = hasAnalysis ? `
+    <div class="summary-title">Почему ${item.symbol} в списке идей:</div>
+    ${fmtProsCons(item)}
+    ${item.why ? `<div style="margin-top:6px;color:#374151;font-size:12.5px">${item.why}</div>` : ''}
+  ` : '';
+  
 function renderChartSvg(){
   if(!activeIdea || !activeChartSlice || !activeChartSlice.candles || !activeChartSlice.candles.length) return;
   const ch = activeChartSlice;
@@ -1364,7 +1394,10 @@ $('btnLatest').addEventListener('click', () => setDashboardDate(LATEST_ISO));
 $('mClose').addEventListener('click', () => $('modalBg').classList.remove('open'));
 $('modalBg').addEventListener('click', e => { if(e.target === $('modalBg')) $('modalBg').classList.remove('open'); });
 ['chkE20','chkS50','chkS200','chkSup','chkVol'].forEach(id => $(id).addEventListener('change', renderChartSvg));
-$('cap').addEventListener('input', () => { drawPortfolio(); drawIdeas(); });
+$('cap').addEventListener('input', () => { drawPortfolio(); drawIdeas(); });['maxPrice', 'atrMult', 'hideNearEarn'].forEach(id => {
+  $(id).addEventListener('input', drawIdeas);
+  $(id).addEventListener('change', drawIdeas);
+});
 $('risk').addEventListener('input', drawIdeas);
 
 setDashboardDate(LATEST_ISO);
