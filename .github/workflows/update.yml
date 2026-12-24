@@ -17,6 +17,10 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
+      - name: Run build_dashboard.py
+        env:
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+        run: python build_dashboard.py
       - run: python build_dashboard.py
       - name: Commit index.html
         run: |
