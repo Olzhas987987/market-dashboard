@@ -1118,26 +1118,24 @@ def generate_ai_analysis(latest_snap, open_trades):
     )
 
     try:
-        url = "https://api.openai.com/v1/chat/completions"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
         body = json.dumps({
-            "model": "gpt-4o-mini",
-            "response_format": {"type": "json_object"},
-            "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.2,
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": 0.2,
+                "responseMimeType": "application/json",
+            },
         }).encode("utf-8")
 
         req = urllib.request.Request(
             url,
             data=body,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            },
+            headers={"Content-Type": "application/json"},
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=30) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-            text = data["choices"][0]["message"]["content"]
+            text = data["candidates"][0]["content"]["parts"][0]["text"]
             return json.loads(text)
     except Exception as e:
         print(f"Предупреждение: AI-анализ пропущен ({e})")
