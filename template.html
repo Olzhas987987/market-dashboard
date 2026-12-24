@@ -4,7 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Market Dashboard</title>
-<style>
+.ai-btn{background:#1e40af;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer;margin-left:8px}
+  .ai-btn:hover{background:#1d4ed8}
+  .ai-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.55);display:none;align-items:center;justify-content:center;z-index:1200;padding:16px}
+  .ai-backdrop.open{display:flex}
+  .ai-modal{background:#fff;border-radius:10px;max-width:680px;width:100%;max-height:85vh;overflow:auto;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+  .ai-modal-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e5e7eb;padding-bottom:10px;margin-bottom:12px}
+  .ai-close{background:none;border:none;font-size:22px;cursor:pointer;color:#64748b;line-height:1}
+  .ai-sec-title{font-weight:700;font-size:13px;color:#1e293b;margin:12px 0 4px}
+  .ai-notes{display:grid;gap:6px;margin-top:6px}
+  .ai-note-item{background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:7px 10px;font-size:13px}
+  <style>
   body{font-family:Segoe UI,Arial,sans-serif;margin:0;background:#f6f7f9;color:#222}
   .wrap{max-width:1520px;margin:0 auto;padding:20px}
   h2{font-weight:500;margin:28px 0 12px}
@@ -158,6 +168,7 @@
       <button class="tb-btn" id="btnM1">−1 мес.</button>
       <button class="tb-btn" id="btnM3">−3 мес.</button>
       <button class="tb-btn primary" id="btnLatest">Актуальная</button>
+      <button type="button" id="aiOpenBtn" class="ai-btn">🤖 ИИ-разбор</button>
     </div>
     <div class="tb-right">
       <span id="dateStatus"></span>
@@ -289,6 +300,16 @@
   </div>
 </div>
 
+<div id="aiBackdrop" class="ai-backdrop">
+  <div class="ai-modal">
+    <div class="ai-modal-head">
+      <b id="aiModalTitle" style="font-size:16px">🤖 ИИ-разбор рынка и акций</b>
+      <button type="button" id="aiCloseBtn" class="ai-close" title="Закрыть">✕</button>
+    </div>
+    <div id="aiModalBody" style="font-size:13.5px;line-height:1.45;color:#334155"></div>
+  </div>
+</div>
+  
 <script>
 const RAW = /*__DATA__*/null;
 const DATES = RAW.dates || [];
@@ -1441,6 +1462,53 @@ $('cap').addEventListener('input', () => { drawPortfolio(); drawIdeas(); });['ma
 $('risk').addEventListener('input', drawIdeas);
 
 setDashboardDate(LATEST_ISO);
+
+  function openAiModal(){
+  const ai = (typeof D !== 'undefined' && D) ? D.ai : null;
+  $('aiModalTitle').textContent = `🤖 ИИ-разбор на ${D ? D.asof : '—'}`;
+
+  if(!ai){
+    $('aiModalBody').innerHTML = `
+      <div style="padding:12px;background:#f8fafc;border-radius:6px;color:#64748b">
+        Для этой даты ИИ-разбор пока не сформирован.<br>
+        Он генерируется только для <b>актуального дня</b>, когда задан секрет <code>AI_API_KEY</code> и сборка прошла успешно.
+      </div>`;
+  } else {
+    const notesObj = ai.notes || {};
+    const noteKeys = Object.keys(notesObj);
+    const notesHtml = noteKeys.length
+      ? `<div class="ai-sec-title">Комментарии по акциям</div>
+         <div class="ai-notes">
+           ${noteKeys.map(sym => `<div class="ai-note-item"><b>${sym}:</b> ${notesObj[sym]}</div>`).join('')}
+         </div>`
+      : '';
+
+    $('aiModalBody').innerHTML = `
+      <div class="ai-sec-title">Рынок и допустимый риск</div>
+      <div>${ai.market || '—'}</div>
+      <div class="ai-sec-title">Ротация по секторам</div>
+      <div>${ai.rotation || '—'}</div>
+      <div class="ai-sec-title">Портфель и риски</div>
+      <div>${ai.portfolio || '—'}</div>
+      ${notesHtml}`;
+  }
+
+  $('aiBackdrop').classList.add('open');
+}
+
+function closeAiModal(){
+  $('aiBackdrop').classList.remove('open');
+}
+
+$('aiOpenBtn').addEventListener('click', openAiModal);
+$('aiCloseBtn').addEventListener('click', closeAiModal);
+$('aiBackdrop').addEventListener('click', (e) => {
+  if(e.target === $('aiBackdrop')) closeAiModal();
+});
+document.addEventListener('keydown', (e) => {
+  if(e.key === 'Escape') closeAiModal();
+});
+
 </script>
 </body>
 </html>
