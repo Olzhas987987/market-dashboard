@@ -10,6 +10,7 @@ Market Dashboard: сигналы EMA/SMA, TCI (Triple Cross Indicator), SCTR, т
 """
 import sys, os, json, datetime as dt
 from concurrent.futures import ThreadPoolExecutor
+import urllib.request
 import numpy as np
 import pandas as pd
 
@@ -1067,6 +1068,81 @@ def pick_reversals_at(sp500_rows, states, i, d_ts, rank_tci, demo=False, limit=6
 
     return ideas
 
+def generate_ai_analysis(latest_snap, open_trades):
+    """Один запрос к ИИ только для последнего дня. При ошибке сборка не падает."""
+    api_key = os.environ.get("AI_API_KEY")
+    if not api_key:
+        print("AI_API_KEY не задан — ИИ-разбор пропущен.")
+        return None
+
+    compact_payload = {
+        "date": latest_snap.get("asof"),
+        "market_status": latest_snap.get("status"),
+        "market_score": latest_snap.get("score"),
+        "sectors_rank": [
+            {"sym": s["symbol"], "pos": s["pos"], "tci_d": s["tci_d"], "tci_w": s["tci_w"]}
+            for s in latest_snap.get("rank_tci", [])
+        ],
+        "ideas": [
+            {
+                "sym": r["symbol"], "sec": r["sector"], "sctr": r["sctr"],
+                "dist_ema20": r.get("dist_ema20"), "rvol": r["rvol"],
+                "patterns": r.get("patterns", []),
+                "rev": (r.get("reversal") or {}).get("dir"),
+            }
+            for r in latest_snap.get("ideas", [])[:10]
+        ],
+        "reversals": [
+            {
+                "sym": r["symbol"], "sec": r["sector"], "sctr": r["sctr"],
+                "signals": (r.get("reversal") or {}).get("signals", []),
+            }
+            for r in latest_snap.get("reversals", [])[:6]
+        ],
+        "open_trades": [
+            {"sym": t["symbol"], "entry": t["entry"], "stop": t["stop"]}
+            for t in (open_trades or []) if t.get("status") == "open"
+        ],
+    }
+
+    prompt = (
+        "Ты — строгий риск-ориентированный свинг-трейд аналитик. "
+        "На основе переданного JSON дай краткий разбор на русском языке (без воды, по делу). "
+        "Верни СТРОГО валидный JSON с ключами:\n"
+        "- market: 2-3 предложения о состоянии рынка и уместном риске;\n"
+        "- rotation: 2-3 предложения о перетоке денег по секторам;\n"
+        "- portfolio: 1-2 предложения о рисках открытых сделок (концентрация, дубли, стопы);\n"
+        "- notes: объект {TICKER: '1 короткое предложение: главный плюс и главный риск'} "
+        "для переданных ideas и reversals.\n\n"
+        f"Данные:\n{json.dumps(compact_payload, ensure_ascii=False)}"
+    )
+
+    try:
+        url = "https://api.openai.com/v1/chat/completions"
+        body = json.dumps({
+            "model": "gpt-4o-mini",
+            "response_format": {"type": "json_object"},
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.2,
+        }).encode("utf-8")
+
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            text = data["choices"][0]["message"]["content"]
+            return json.loads(text)
+    except Exception as e:
+        print(f"Предупреждение: AI-анализ пропущен ({e})")
+        return None
+
 def main():
     demo = "--demo" in sys.argv
     sp500_map = get_sp500()
@@ -1223,6 +1299,9 @@ def main():
                     default_trades = loaded
         except Exception as e:
             print(f"Предупреждение: не удалось прочитать trades.json ({e})")
+        ai_block = generate_ai_analysis(snapshots[latest_iso], default_trades)
+    if ai_block:
+        snapshots[latest_iso]["ai"] = ai_block
     payload = json.dumps({
         "dates": dates_iso,
         "latest": latest_iso,
