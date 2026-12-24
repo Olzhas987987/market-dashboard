@@ -1080,7 +1080,13 @@ def generate_ai_analysis(latest_snap, open_trades):
         "market_status": latest_snap.get("status"),
         "market_score": latest_snap.get("score"),
         "sectors_rank": [
-            {"sym": s["symbol"], "pos": s["pos"], "tci_d": s["tci_d"], "tci_w": s["tci_w"]}
+            {
+                "sym": s.get("symbol"),
+                "pos": s.get("pos"),
+                "score": s.get("score") or s.get("tci_score"),
+                "tci_d": s.get("tci_d"),
+                "tci_w": s.get("tci_w"),
+            }
             for s in latest_snap.get("rank_tci", [])
         ],
         "ideas": [
