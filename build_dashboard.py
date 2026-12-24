@@ -964,7 +964,108 @@ def pick_ideas_at(sp500_rows, states, i, d_ts, rank_tci, demo=False, limit=15):
         })
 
     return ideas
+def pick_reversals_at(sp500_rows, states, i, d_ts, rank_tci, demo=False, limit=6):
+    """
+    Отбирает до 6 акций с сигналом бычьего разворота (rev['dir'] == 'up'),
+    строго по 1 бумаге из разных лидирующих (трендовых) секторов,
+    со всеми критериями таблицы «Идеи на покупку».
+    """
+    sec_pos = {r["symbol"]: r["pos"] for r in rank_tci}
+    candidates = []
 
+    for r in sp500_rows:
+        if r["entry"] <= r["stop"] or r["atr"] <= 0:
+            continue
+
+        rev = detect_reversal(states[r["symbol"]], i)
+        if rev["dir"] != "up":
+            continue
+
+        # Отрыв от EMA 20 (защита от перегретости)
+        ema20 = r["ma_vals"].get("ema20", 0)
+        if not ema20 or ema20 <= 0:
+            continue
+        dist_ema20 = (r["price"] / ema20) - 1.0
+        if dist_ema20 > MAX_EMA20_EXT:
+            continue
+
+        # Отчётность (опциональное жёсткое исключение)
+        e_iso, e_days = get_next_earnings_info(r["symbol"], d_ts)
+        if EXCLUDE_NEAR_EARNINGS and e_days is not None and e_days <= 7:
+            continue
+
+        df_slice = states[r["symbol"]]["df"].iloc[:i + 1]
+        pats = detect_patterns(df_slice)
+        s_rank = sec_pos.get(r["sector"], 99)
+
+        # Сначала лидирующие сектора, затем сила разворота (score/5), наличие фигуры и SCTR
+        candidates.append((s_rank, -rev["score"], -len(pats), -r["sctr"], r, pats, rev, e_iso, e_days, dist_ema20))
+
+    candidates.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
+
+    ideas = []
+    seen_companies = set()
+    seen_sectors = set()
+
+    for s_rank, _, _, _, r, pats, rev, e_iso, e_days, dist_ema20 in candidates:
+        if len(ideas) >= limit:
+            break
+
+        comp_key = SHARE_CLASS_GROUPS.get(r["symbol"], r["symbol"])
+        if comp_key in seen_companies:
+            continue
+
+        sec = r["sector"] or "-"
+        # Строго 1 акция из одного сектора
+        if sec in seen_sectors:
+            continue
+
+        seen_companies.add(comp_key)
+        seen_sectors.add(sec)
+
+        mcap = get_market_cap(r["symbol"], demo=demo)
+        pros, cons, verdict = build_idea_analysis(r, s_rank, pats, earn_days=e_days)
+        pros.insert(0, f"разворот ↑ ({rev['score']}/5): {', '.join(rev['signals'])}")
+        if dist_ema20 <= 0.03:
+            pros.insert(1, f"рядом с EMA20 (+{dist_ema20*100:.1f}%)")
+
+        ideas.append({
+            "symbol": r["symbol"],
+            "sector": sec,
+            "sec_rank": s_rank if s_rank < 99 else "-",
+            "market_cap": mcap,
+            "sctr": r["sctr"],
+            "earnings": e_iso,
+            "earn_days": e_days,
+            "dist_ema20": round(dist_ema20 * 100, 1),
+            "patterns": pats,
+            "reversal": rev,
+            "pros": pros[:3],
+            "cons": cons[:3],
+            "why": verdict,
+            "price": r["price"],
+            "chg_d": r["chg_d"],
+            "rvol": r["rvol"],
+            "cmf": r["cmf"],
+            "dollar_vol": r["dollar_vol"],
+            "tci_d": r["tci_d"],
+            "tci_w": r["tci_w"],
+            "atr": r["atr"],
+            "entry": r["entry"],
+            "stop": r["stop"],
+            "target": r["target"],
+            "stop_wide": round(r["entry"] - 2.0 * r["atr"], 2),
+            "target_wide": round(r["entry"] + 4.0 * r["atr"], 2),
+            "ema5_20": r["ema5_20"],
+            "ema20_50": r["ema20_50"],
+            "sma20_100": r["sma20_100"],
+            "sma50_200": r["sma50_200"],
+            "ma_vals": r["ma_vals"],
+            "hi52": r["hi52"],
+            "lo52": r["lo52"],
+        })
+
+    return ideas
 
 def main():
     demo = "--demo" in sys.argv
@@ -1084,6 +1185,7 @@ def main():
 
         b, score, tci_pos, pos_avg, tci_counts = breadth(sp500_rows)
         ideas = pick_ideas_at(sp500_rows, states, i, d_ts, rank_tci, demo=demo, limit=15)
+        reversals = pick_reversals_at(sp500_rows, states, i, d_ts, rank_tci, demo=demo, limit=6)
 
         status = "бычий" if score > 0 else "медвежий" if score < 0 else "нейтральный"
         snapshots[d_iso] = {
@@ -1098,6 +1200,7 @@ def main():
             "rank_tci": rank_tci,
             "rank_52": rank_52,
             "ideas": ideas,
+            "reversals": reversals,
         }
         dates_iso.append(d_iso)
 
