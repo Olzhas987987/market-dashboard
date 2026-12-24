@@ -249,6 +249,13 @@
     <table id="ideas"></table>
     <div class="summary-box" id="ideasAnalysis"></div>
   </div>
+
+  <h2>Развороты в трендовых секторах (топ-6, по 1 акции на сектор)</h2>
+  <div class="card">
+    <table id="reversals"></table>
+    <div id="reversalsAnalysis" class="summary-box" style="margin-top:8px"></div>
+  </div>
+  
   <p class="note">TCI (Triple Cross Indicator): ↑ TCI+ — гистограмма MACD &gt; 0, RSI(13) &gt; RSI(65), PPO(12,26) &gt; PPO(55,80);
   ↓ TCI− — все три наоборот; • — нет сигнала. Капитализация: Large Cap (&gt; $10 млрд), Mid Cap ($2–10 млрд), Small Cap ($300 млн – $2 млрд), Micro Cap ($50–300 млн).
   SCTR (0–99.9) — рейтинг относительной технической силы по методике StockCharts внутри S&amp;P 500.
@@ -1062,30 +1069,26 @@ function getEffectiveLevels(r){
   return { entry, stop, target, mult };
 }
 
-function drawIdeas(){
+function renderIdeasTable(tableId, analysisId, sourceList, emptyText){
   const cap = parseFloat($('cap').value) || 0;
   const riskPct = parseFloat($('risk').value) || 0;
   const maxPrice = parseFloat($('maxPrice').value) || 0;
   const hideNearEarn = $('hideNearEarn').checked;
   const riskUsd = cap * (riskPct / 100);
 
-  $('regime_hint').textContent = D.score > 0
-    ? `Рынок бычий: риск на 1 сделку = $${riskUsd.toFixed(0)}`
-    : `Внимание: рынок ${D.status} (${D.score}), снизьте риск вдвое ($${(riskUsd/2).toFixed(0)})`;
-
-  let list = (D.ideas || []).filter(r => {
+  let list = (sourceList || []).filter(r => {
     if(maxPrice > 0 && r.price > maxPrice) return false;
     if(hideNearEarn && r.earn_days !== null && r.earn_days !== undefined && r.earn_days <= 7) return false;
     return true;
   });
 
   if(!list.length){
-    $('ideas').innerHTML = '<tr><td style="padding:12px;color:#64748b">Подходящих акций под текущие фильтры (макс. цена / отчёты / SCTR ≥ 65) нет.</td></tr>';
-    $('ideasAnalysis').innerHTML = '';
+    $(tableId).innerHTML = `<tr><td style="padding:12px;color:#64748b">${emptyText}</td></tr>`;
+    $(analysisId).innerHTML = '';
     return;
   }
 
-  $('ideas').innerHTML =
+  $(tableId).innerHTML =
     '<tr><th>тикер</th><th>сектор</th><th>отчёт</th><th>кап-ция</th><th>SCTR</th><th>отрыв<br>EMA20</th><th>фигура</th><th>цена</th><th>tci.d</th><th>ema5<br>20</th><th>ema20<br>50</th><th>sma20<br>100</th><th>sma50<br>200</th><th>RVOL</th><th>ATR</th><th>купить</th><th>стоп</th><th>цель</th><th>акций</th><th>сумма</th><th>сделка</th></tr>' +
     list.map((r, idx) => {
       const lv = getEffectiveLevels(r);
@@ -1122,7 +1125,7 @@ function drawIdeas(){
       </tr>`;
     }).join('');
 
-  $('ideas').querySelectorAll('tr.clickable').forEach(tr => {
+  $(tableId).querySelectorAll('tr.clickable').forEach(tr => {
     tr.addEventListener('click', () => {
       const r = list[Number(tr.dataset.idx)];
       const lv = getEffectiveLevels(r);
@@ -1130,7 +1133,7 @@ function drawIdeas(){
     });
   });
 
-  $('ideas').querySelectorAll('button[data-buyidx]').forEach(btn => {
+  $(tableId).querySelectorAll('button[data-buyidx]').forEach(btn => {
     btn.addEventListener('click', () => {
       const r = list[Number(btn.dataset.buyidx)];
       const lv = getEffectiveLevels(r);
@@ -1141,9 +1144,33 @@ function drawIdeas(){
   });
 
   const secSet = new Set(list.map(r => r.sector));
-  $('ideasAnalysis').innerHTML = `
-    <div class="summary-title">Показано ${list.length} идей из ${secSet.size} разных секторов (кликните на строку для графика и разбора «+ / −»):</div>
+  $(analysisId).innerHTML = `
+    <div class="summary-title">Показано ${list.length} бумаг из ${secSet.size} разных секторов (кликните на строку для графика и разбора «+ / −»):</div>
   `;
+}
+
+function drawIdeas(){
+  const cap = parseFloat($('cap').value) || 0;
+  const riskPct = parseFloat($('risk').value) || 0;
+  const riskUsd = cap * (riskPct / 100);
+
+  $('regime_hint').textContent = D.score > 0
+    ? `Рынок бычий: риск на 1 сделку = $${riskUsd.toFixed(0)}`
+    : `Внимание: рынок ${D.status} (${D.score}), снизьте риск вдвое ($${(riskUsd/2).toFixed(0)})`;
+
+  renderIdeasTable(
+    'ideas',
+    'ideasAnalysis',
+    D.ideas,
+    'Подходящих акций под текущие фильтры (макс. цена / отчёты / SCTR ≥ 65) нет.'
+  );
+
+  renderIdeasTable(
+    'reversals',
+    'reversalsAnalysis',
+    D.reversals,
+    'Сегодня нет акций с подтверждённым разворотом ↑ (≥ 3/5 сигналов) под текущие фильтры.'
+  );
 }
 
 let activeIdea = null;
