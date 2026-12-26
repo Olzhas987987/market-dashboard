@@ -21,7 +21,6 @@ jobs:
         env:
           AI_API_KEY: ${{ secrets.AI_API_KEY }}
         run: python build_dashboard.py
-      - run: python build_dashboard.py
       - name: Commit index.html
         run: |
           git config user.name "github-actions"
