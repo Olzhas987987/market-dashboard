@@ -1125,37 +1125,67 @@ def generate_ai_analysis(latest_snap, open_trades):
 
     import urllib.error
 
-    try:
-        # 1. Запрашиваем список моделей, которые реально доступны вашему ключу
+try:
+        # 1. Получаем список моделей, доступных вашему ключу
         list_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
         with urllib.request.urlopen(list_url, timeout=15) as r_list:
             models_data = json.loads(r_list.read().decode("utf-8"))
 
-       available = [
+        available = [
             m["name"] for m in models_data.get("models", [])
             if "generateContent" in m.get("supportedGenerationMethods", [])
         ]
-        # Исключаем модели для озвучки (tts), картинок (image), аудио и т.д.
+
+        # Исключаем озвучку (tts), картинки, аудио и т.д.
         excluded = ("tts", "image", "audio", "embed", "live", "aqa", "imagen", "veo")
         text_models = [
             name for name in available
             if not any(word in name.lower() for word in excluded)
         ]
 
-        # Сначала ищем проверенные стабильные текстовые модели
         preferred = [
             "models/gemini-2.5-flash",
             "models/gemini-2.0-flash",
             "models/gemini-1.5-flash",
         ]
-     model_name = next((m for m in preferred if m in text_models), None)
-     if not model_name:
-         flash_models = [name for name in text_models if "flash" in name.lower()]
-         model_name = flash_models[0] if flash_models else (text_models[0] if text_models else None)
+        model_name = next((m for m in preferred if m in text_models), None)
+        if not model_name:
+            flash_models = [name for name in text_models if "flash" in name.lower()]
+            model_name = flash_models[0] if flash_models else (text_models[0] if text_models else None)
 
         if not model_name:
-            print("Предупреждение: AI-анализ пропущен (нет доступных моделей generateContent)")
+            print("Предупреждение: AI-анализ пропущен (нет доступных текстовых моделей)")
             return None
+
+        print(f"Используется модель Gemini: {model_name}")
+
+        # 2. Отправляем запрос на выбранную модель
+        url = f"https://generativelanguage.googleapis.com/v1beta/{model_name}:generateContent?key={api_key}"
+        body = json.dumps({
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": 0.2,
+                "responseMimeType": "application/json",
+            },
+        }).encode("utf-8")
+
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            text = data["candidates"][0]["content"]["parts"][0]["text"]
+            return json.loads(text)
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        print(f"Предупреждение: AI-анализ пропущен ({e}): {err_body[:400]}")
+        return None
+    except Exception as e:
+        print(f"Предупреждение: AI-анализ пропущен ({e})")
+        return None
 
         print(f"Используется модель Gemini: {model_name}")
 
