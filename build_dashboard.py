@@ -1123,8 +1123,30 @@ def generate_ai_analysis(latest_snap, open_trades):
         f"Данные:\n{json.dumps(compact_payload, ensure_ascii=False)}"
     )
 
+    import urllib.error
+
     try:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+        # 1. Запрашиваем список моделей, которые реально доступны вашему ключу
+        list_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
+        with urllib.request.urlopen(list_url, timeout=15) as r_list:
+            models_data = json.loads(r_list.read().decode("utf-8"))
+
+        available = [
+            m["name"] for m in models_data.get("models", [])
+            if "generateContent" in m.get("supportedGenerationMethods", [])
+        ]
+        # Выбираем первую подходящую Flash-модель, иначе первую доступную
+        flash_models = [name for name in available if "flash" in name.lower()]
+        model_name = flash_models[0] if flash_models else (available[0] if available else None)
+
+        if not model_name:
+            print("Предупреждение: AI-анализ пропущен (нет доступных моделей generateContent)")
+            return None
+
+        print(f"Используется модель Gemini: {model_name}")
+
+        # 2. Отправляем запрос на найденную модель (model_name уже содержит 'models/...')
+        url = f"https://generativelanguage.googleapis.com/v1beta/{model_name}:generateContent?key={api_key}"
         body = json.dumps({
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
@@ -1143,6 +1165,10 @@ def generate_ai_analysis(latest_snap, open_trades):
             data = json.loads(resp.read().decode("utf-8"))
             text = data["candidates"][0]["content"]["parts"][0]["text"]
             return json.loads(text)
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        print(f"Предупреждение: AI-анализ пропущен ({e}): {err_body[:400]}")
+        return None
     except Exception as e:
         print(f"Предупреждение: AI-анализ пропущен ({e})")
         return None
