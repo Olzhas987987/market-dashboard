@@ -1135,9 +1135,23 @@ def generate_ai_analysis(latest_snap, open_trades):
             m["name"] for m in models_data.get("models", [])
             if "generateContent" in m.get("supportedGenerationMethods", [])
         ]
-        # Выбираем первую подходящую Flash-модель, иначе первую доступную
-        flash_models = [name for name in available if "flash" in name.lower()]
-        model_name = flash_models[0] if flash_models else (available[0] if available else None)
+       # Исключаем модели для озвучки (tts), картинок (image), аудио и т.д.
+     excluded = ("tts", "image", "audio", "embed", "live", "aqa", "imagen", "veo")
+     text_models = [
+         name for name in available
+         if not any(word in name.lower() for word in excluded)
+     ]
+
+     # Сначала ищем проверенные стабильные текстовые модели
+     preferred = [
+         "models/gemini-2.5-flash",
+         "models/gemini-2.0-flash",
+         "models/gemini-1.5-flash",
+     ]
+     model_name = next((m for m in preferred if m in text_models), None)
+     if not model_name:
+         flash_models = [name for name in text_models if "flash" in name.lower()]
+         model_name = flash_models[0] if flash_models else (text_models[0] if text_models else None)
 
         if not model_name:
             print("Предупреждение: AI-анализ пропущен (нет доступных моделей generateContent)")
